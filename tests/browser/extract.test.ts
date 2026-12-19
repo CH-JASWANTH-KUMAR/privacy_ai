@@ -201,4 +201,39 @@ describe('extractPageObservation', () => {
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });
+
+  it('caps interactive elements on large pages and surfaces truncation reasons', async () => {
+    const count = EXTRACTION_LIMITS.MAX_INTERACTIVE_ELEMENTS + 15;
+    document.body.innerHTML = Array.from(
+      { length: count },
+      (_, idx) => `<button type="button">Item ${idx + 1}</button>`,
+    ).join('');
+    mockVisibleLayout();
+
+    const observation = await extractPageObservation();
+
+    expect(observation.elements).toHaveLength(EXTRACTION_LIMITS.MAX_INTERACTIVE_ELEMENTS);
+    expect(observation.truncated).toBe(true);
+    expect(
+      observation.truncationReasons.some((r) => /interactive elements capped/i.test(r)),
+    ).toBe(true);
+  });
+
+  it('picks up dynamically inserted DOM content on rescan with a fresh documentId', async () => {
+    document.body.innerHTML = `<div id="live">Initial</div>`;
+    mockVisibleLayout();
+    const first = await extractPageObservation();
+    expect(first.elements).toHaveLength(0);
+
+    const dynamicBtn = document.createElement('button');
+    dynamicBtn.type = 'button';
+    dynamicBtn.textContent = 'Dynamic Action';
+    document.getElementById('live')!.appendChild(dynamicBtn);
+    mockVisibleLayout();
+
+    const second = await extractPageObservation();
+    expect(second.documentId).not.toBe(first.documentId);
+    expect(second.elements).toHaveLength(1);
+    expect(second.elements[0]?.text).toBe('Dynamic Action');
+  });
 });

@@ -172,4 +172,44 @@ describe('action-validator and action-executor', () => {
     expect(scrollRes.ok).toBe(true);
     expect(scrollSpy).toHaveBeenCalledWith({ top: 480, behavior: 'smooth' });
   });
+
+  it('rejects scroll and click actions after an SPA route change', async () => {
+    document.body.innerHTML = `<button type="button">Open Settings</button>`;
+    mockVisibleLayout();
+    const obs = await extractPageObservation({ tabId: 9 });
+
+    const originalPath = window.location.pathname;
+    window.history.pushState({}, '', '/spa-new-route');
+
+    try {
+      const scrollRes = executeValidatedAction(
+        { type: 'scroll', direction: 'down' },
+        { expectedDocumentId: obs.documentId, expectedTabId: 9 },
+      );
+      expect(scrollRes.ok).toBe(false);
+      expect(scrollRes.code).toBe('STALE_DOCUMENT');
+
+      const clickRes = executeValidatedAction(
+        { type: 'click', elementId: 'element_01' },
+        { expectedDocumentId: obs.documentId, expectedTabId: 9 },
+      );
+      expect(clickRes.ok).toBe(false);
+      expect(clickRes.code).toBe('STALE_DOCUMENT');
+    } finally {
+      window.history.pushState({}, '', originalPath || '/');
+    }
+  });
+
+  it('blocks anchor clicks pointing to unsafe javascript: URLs', async () => {
+    document.body.innerHTML = `<a href="javascript:alert(1)">Unsafe Link</a>`;
+    mockVisibleLayout();
+    const obs = await extractPageObservation({ tabId: 11 });
+
+    const result = executeValidatedAction(
+      { type: 'click', elementId: 'element_01' },
+      { expectedDocumentId: obs.documentId, expectedTabId: 11 },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('UNSAFE_URL');
+  });
 });
