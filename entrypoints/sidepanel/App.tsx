@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionApproval } from '../../components/ActionApproval';
 import { ActivityLog } from '../../components/ActivityLog';
 import { AgentChat } from '../../components/AgentChat';
@@ -29,6 +29,12 @@ import {
   sendSanitizedTask,
   VISUAL_PERCEPTION_BOUNDARY,
 } from '../../lib/browser/privacy-bridge';
+import {
+  clearAllCanaryValues,
+  clearCanaryValues,
+  hasEgressAuthToken,
+  setEgressAuthToken,
+} from '../../lib/privacy';
 
 interface ScanMeta {
   tabId: number;
@@ -77,8 +83,12 @@ export default function App() {
   const [pendingAction, setPendingAction] = useState<PendingActionState | null>(null);
   const [executingAction, setExecutingAction] = useState(false);
   const [workflowState, setWorkflowState] = useState<WorkflowState>('idle');
+  const [backendPaired, setBackendPaired] = useState<boolean>(() => hasEgressAuthToken());
 
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
+
+  // In-memory tracker for clearing obsolete canary buckets on rescan, navigation, or tab close.
+  const activeCanaryRef = useRef<{ documentId: string; tabId: number; url?: string } | null>(null);
 
   const engineStatus = getPrivacyEngineStatus();
 
@@ -104,6 +114,14 @@ export default function App() {
     }
   }, []);
 
+  const clearActiveCanary = useCallback(() => {
+    const prev = activeCanaryRef.current;
+    if (prev) {
+      clearCanaryValues(prev.documentId);
+      activeCanaryRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     void refreshActiveTab();
 
@@ -111,24 +129,76 @@ export default function App() {
       void refreshActiveTab();
     };
     const handleTabUpdated = (
-      _tabId: number,
+      tabId: number,
       changeInfo: { status?: string; url?: string },
     ) => {
+      const active = activeCanaryRef.current;
+      if (
+        active &&
+        active.tabId === tabId &&
+        (changeInfo.status === 'loading' ||
+          (changeInfo.url && changeInfo.url !== active.url))
+      ) {
+        clearActiveCanary();
+        setScanMeta(null);
+        setPrivacyResult(null);
+        setPendingAction(null);
+        setWorkflowState('idle');
+      }
       if (changeInfo.status === 'complete' || changeInfo.url) {
         void refreshActiveTab();
+      }
+    };
+    const handleTabRemoved = (tabId: number) => {
+      if (activeCanaryRef.current?.tabId === tabId) {
+        clearActiveCanary();
+        setScanMeta(null);
+        setPrivacyResult(null);
+        setPendingAction(null);
+        setWorkflowState('idle');
       }
     };
 
     browser.tabs?.onActivated?.addListener(handleTabActivated);
     browser.tabs?.onUpdated?.addListener(handleTabUpdated);
+    browser.tabs?.onRemoved?.addListener(handleTabRemoved);
 
     return () => {
       browser.tabs?.onActivated?.removeListener(handleTabActivated);
       browser.tabs?.onUpdated?.removeListener(handleTabUpdated);
+      browser.tabs?.onRemoved?.removeListener(handleTabRemoved);
+      clearAllCanaryValues();
     };
-  }, [refreshActiveTab]);
+  }, [clearActiveCanary, refreshActiveTab]);
+
+  const handleSavePairingToken = useCallback(
+    (token: string) => {
+      setEgressAuthToken(token);
+      setBackendPaired(hasEgressAuthToken());
+      appendLog(
+        'privacy_sanitized',
+        'Local backend pairing token set in memory.',
+        'Token is never persisted, logged, or displayed.',
+        'BACKEND_PAIRED',
+      );
+    },
+    [appendLog],
+  );
+
+  const handleClearPairingToken = useCallback(() => {
+    setEgressAuthToken(undefined);
+    setBackendPaired(false);
+    appendLog(
+      'privacy_pending',
+      'Local backend pairing token cleared from memory.',
+      undefined,
+      'BACKEND_UNPAIRED',
+    );
+  }, [appendLog]);
 
   const handleScan = useCallback(async () => {
+    // Invalidate previous document's canary values before starting a fresh scan.
+    clearActiveCanary();
     setScanning(true);
     setScanError(null);
     setPrivacyResult(null);
@@ -186,6 +256,17 @@ export default function App() {
       const result = await sanitizePageObservation(observation);
       setPrivacyResult(result);
 
+      if (result.status === 'sanitized' && result.gatewayVerified) {
+        activeCanaryRef.current = {
+          documentId: observation.documentId,
+          tabId: tab.tabId,
+          url: tab.url,
+        };
+      } else {
+        // Blocked or pending observations must not keep stale canary values around.
+        clearCanaryValues(observation.documentId);
+      }
+
       if (result.status === 'integration_pending') {
         setWorkflowState('integration_pending');
         appendLog(
@@ -233,7 +314,7 @@ export default function App() {
     } finally {
       setScanning(false);
     }
-  }, [appendLog]);
+  }, [appendLog, clearActiveCanary]);
 
   const isAgentEnabled =
     engineStatus.mode === 'connected' &&
@@ -412,6 +493,9 @@ export default function App() {
         privacyResult={privacyResult}
         workflowState={workflowState}
         visualBoundary={VISUAL_PERCEPTION_BOUNDARY}
+        backendPaired={backendPaired}
+        onSavePairingToken={handleSavePairingToken}
+        onClearPairingToken={handleClearPairingToken}
       />
 
       <DetectionResults privacyResult={privacyResult} />

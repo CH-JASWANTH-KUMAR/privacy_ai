@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react';
 import type {
   PrivacyEngineMode,
   PrivacyResult,
@@ -11,6 +12,9 @@ interface PrivacyStatusProps {
   privacyResult: PrivacyResult | null;
   workflowState: WorkflowState;
   visualBoundary: VisualPerceptionBoundaryStatus;
+  backendPaired: boolean;
+  onSavePairingToken: (token: string) => void;
+  onClearPairingToken: () => void;
 }
 
 export function PrivacyStatus({
@@ -19,7 +23,12 @@ export function PrivacyStatus({
   privacyResult,
   workflowState,
   visualBoundary,
+  backendPaired,
+  onSavePairingToken,
+  onClearPairingToken,
 }: PrivacyStatusProps) {
+  const [tokenInput, setTokenInput] = useState('');
+
   let tone: 'pending' | 'verified' | 'blocked' | 'idle' =
     engineMode === 'pending' ? 'pending' : 'idle';
   let title =
@@ -58,6 +67,15 @@ export function PrivacyStatus({
     body = privacyResult.reason;
   }
 
+  const handlePairSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = tokenInput.trim();
+    if (!trimmed) return;
+    onSavePairingToken(trimmed);
+    // Clear input state immediately so the token is not retained in the DOM input.
+    setTokenInput('');
+  };
+
   return (
     <section className="pa-card">
       <div className="pa-section-head">
@@ -76,6 +94,48 @@ export function PrivacyStatus({
       <div className={`pa-status-box pa-status-${tone}`}>
         <strong>{title}</strong>
         <p>{body}</p>
+      </div>
+
+      <div className="pa-visual-note">
+        <span className="pa-muted-mono">Local Backend Pairing</span>
+        <span className={`pa-pill ${backendPaired ? 'pa-pill-verified' : 'pa-pill-pending'}`}>
+          {backendPaired ? 'Paired (Memory)' : 'Unpaired'}
+        </span>
+        <form className="pa-pair-form" onSubmit={handlePairSubmit}>
+          <label htmlFor="pa-pairing-token" className="pa-sr-only">
+            Local backend pairing token
+          </label>
+          <input
+            id="pa-pairing-token"
+            type="password"
+            className="pa-input"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={
+              backendPaired
+                ? 'Paired for this session (enter new token to replace)'
+                : 'Paste PRIVYAGENT_AUTH_TOKEN (in-memory only)'
+            }
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="pa-btn pa-btn-secondary pa-btn-sm"
+            disabled={tokenInput.trim().length === 0}
+          >
+            Pair
+          </button>
+          {backendPaired && (
+            <button
+              type="button"
+              className="pa-btn pa-btn-secondary pa-btn-sm"
+              onClick={onClearPairingToken}
+            >
+              Clear
+            </button>
+          )}
+        </form>
       </div>
 
       <div className="pa-visual-note">
