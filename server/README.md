@@ -1,4 +1,4 @@
-# PrivyAgent Local AI Backend
+# AgentKavach Local AI Backend
 
 Runs on Node.js 24+ using native TypeScript execution and `--env-file-if-exists=server/.env`.
 

@@ -1,6 +1,6 @@
 import { defineConfig } from 'wxt';
 
-// PrivyAgent — Least-privilege Chrome Manifest V3 configuration.
+// AgentKavach — Least-privilege Chrome Manifest V3 configuration.
 // Uses activeTab + scripting + sidePanel with runtime content script injection
 // (no broad <all_urls> host permissions, cookies, history, or storage).
 // Chrome host_permissions operate at origin scope; backend route enforcement
@@ -8,14 +8,15 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'PrivyAgent',
-    short_name: 'PrivyAgent',
-    description: 'Your browser. Your data. Your control. Privacy-preserving browser AI agent foundation.',
+    name: 'AgentKavach',
+    short_name: 'AgentKavach',
+    description:
+      'Your browser. Your data. Your control. AgentKavach locally detects and redacts sensitive browser information before allowing sanitised context to reach cloud AI models.',
     version: '0.1.0',
     permissions: ['sidePanel', 'activeTab', 'scripting'],
     host_permissions: ['http://127.0.0.1:8787/*'],
     action: {
-      default_title: 'Open PrivyAgent',
+      default_title: 'Open AgentKavach',
     },
     side_panel: {
       default_path: 'sidepanel.html',

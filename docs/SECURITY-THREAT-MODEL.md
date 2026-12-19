@@ -1,4 +1,4 @@
-# PrivyAgent — Browser Extension Security Threat Model
+# AgentKavach — Browser Extension Security Threat Model
 
 **Branch:** `feat/browser-security-hardening`  
 **Scope:** Browser extension layer owned by Member 1 (`entrypoints/**`, `components/**`, `lib/browser/**`, `tests/browser/**`).  
