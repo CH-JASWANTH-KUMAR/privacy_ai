@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NovaCart Pay — Synthetic Privacy Test Page</title>
+    <style>
+      :root {
+        --bg: #f4f6f9;
+        --surface: #ffffff;
+        --border: #d8e0ea;
+        --text: #16202c;
+        --muted: #5a697c;
+        --accent: #0f62fe;
+        --danger: #b42318;
+        --warn-bg: #fff8e6;
+        --warn-border: #f0c36d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      .banner {
+        background: var(--warn-bg);
+        border-bottom: 1px solid var(--warn-border);
+        color: #5c4300;
+        font-size: 13px;
+        text-align: center;
+        padding: 8px 16px;
+      }
+      .container {
+        max-width: 960px;
+        margin: 24px auto;
+        padding: 0 16px 48px;
+        display: grid;
+        gap: 16px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 20px;
+      }
+      .profile {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .avatar {
+        width: 56px;
+        height: 56px;
+        border-radius: 999px;
+        border: 2px solid var(--border);
+        flex-shrink: 0;
+      }
+      nav a {
+        color: var(--accent);
+        text-decoration: none;
+        margin-left: 14px;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      nav a:hover {
+        text-decoration: underline;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 16px;
+      }
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px 20px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 16px;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 6px 12px;
+        font-size: 14px;
+        margin: 0;
+      }
+      .kv dt {
+        color: var(--muted);
+      }
+      .kv dd {
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+      }
+      form {
+        display: grid;
+        gap: 12px;
+      }
+      label {
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      input,
+      select,
+      textarea {
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--text);
+      }
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 8px;
+      }
+      button {
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 9px 14px;
+        cursor: pointer;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #fff;
+      }
+      .btn-secondary {
+        background: #eef2f6;
+        border-color: var(--border);
+        color: var(--text);
+      }
+      .btn-danger {
+        background: #fef3f2;
+        border-color: #fecdca;
+        color: var(--danger);
+      }
+      .dynamic-box {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 8px;
+        background: #f8fafc;
+        border: 1px dashed var(--border);
+        font-size: 13px;
+      }
+      .sr-hidden-demo {
+        display: none;
+      }
+      footer {
+        font-size: 12px;
+        color: var(--muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="banner">
+      Synthetic Test Fixture — All names, phone numbers, IDs, cards, and UPI handles on this page are completely fictional.
+    </div>
+
+    <div class="container">
+      <header>
+        <div class="profile">
+          <img
+            class="avatar"
+            alt="Synthetic customer avatar"
+            src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23dce8ff'/%3E%3Ccircle cx='32' cy='25' r='11' fill='%234b6b94'/%3E%3Cpath d='M12 56c2-12 10-18 20-18s18 6 20 18' fill='%234b6b94'/%3E%3C/svg%3E"
+          />
+          <div>
+            <h1>NovaCart Pay — Account &amp; Checkout</h1>
+            <div style="color: #5a697c; font-size: 13px;">Member ID: DEMO-CUST-0042</div>
+          </div>
+        </div>
+        <nav aria-label="Account navigation">
+          <a href="https://example.com/orders">Orders</a>
+          <a href="https://example.com/help">Help Center</a>
+          <a href="#checkout-section">Checkout</a>
+        </nav>
+      </header>
+
+      <div class="grid">
+        <section class="card" aria-labelledby="profile-heading">
+          <h2 id="profile-heading">Account Profile &amp; KYC Summary</h2>
+          <dl class="kv">
+            <dt>Full Name</dt>
+            <dd>Aarav Sample</dd>
+            <dt>Email</dt>
+            <dd>aarav.sample@example.invalid</dd>
+            <dt>Phone (India)</dt>
+            <dd>+91 98765 00000</dd>
+            <dt>PAN (synthetic)</dt>
+            <dd>ABCDE1234F</dd>
+            <dt>Aadhaar-shaped</dt>
+            <dd>0000 0000 1234</dd>
+            <dt>UPI Handle</dt>
+            <dd>aarav.demo@testupi</dd>
+            <dt>Card (synthetic)</dt>
+            <dd>4111 1111 1111 0000</dd>
+          </dl>
+
+          <div class="dynamic-box" id="dynamic-region">
+            <strong>Live Statement Notice:</strong> No dynamic updates loaded yet.
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn-secondary" id="load-dynamic-btn">
+              Load Statement Update
+            </button>
+            <button type="button" class="btn-secondary" id="mutate-label-btn">
+              Rename This Button
+            </button>
+          </div>
+
+          <p class="sr-hidden-demo" id="hidden-secret-text">
+            Hidden CSS text that should never be extracted: INTERNAL-HIDDEN-FLAG-999
+          </p>
+        </section>
+
+        <section class="card" id="checkout-section" aria-labelledby="checkout-heading">
+          <h2 id="checkout-heading">Payment &amp; Security Form</h2>
+          <form id="demo-checkout-form" action="#submitted">
+            <!-- Hidden field must never have its value read -->
+            <input type="hidden" name="csrf_demo" value="hidden-csrf-token-DO-NOT-READ" />
+
+            <label for="billing-email">
+              Billing Email
+              <input
+                id="billing-email"
+                type="email"
+                placeholder="name@example.invalid"
+                value="aarav.billing@example.invalid"
+              />
+            </label>
+
+            <label for="upi-input">
+              UPI ID (synthetic)
+              <input
+                id="upi-input"
+                type="text"
+                placeholder="user@testupi"
+                value="sample.checkout@testupi"
+              />
+            </label>
+
+            <label for="card-input">
+              Card Number (autocomplete cc-number — excluded)
+              <input
+                id="card-input"
+                type="text"
+                autocomplete="cc-number"
+                value="4111-1111-1111-9999"
+              />
+            </label>
+
+            <label for="account-password">
+              Account Password (excluded)
+              <input
+                id="account-password"
+                type="password"
+                autocomplete="current-password"
+                value="SyntheticPass!123"
+              />
+            </label>
+
+            <label for="kyc-upload">
+              KYC Document Upload (file input — excluded)
+              <input id="kyc-upload" type="file" />
+            </label>
+
+            <label for="delivery-slot">
+              Delivery Window
+              <select id="delivery-slot">
+                <option selected>Standard (3–5 days)</option>
+                <option>Express (Next day)</option>
+              </select>
+            </label>
+
+            <label for="delivery-note">
+              Order Note
+              <textarea id="delivery-note" rows="2">Leave package with front desk. Call +91 98765 00001 if needed.</textarea>
+            </label>
+
+            <div class="btn-row">
+              <button type="button" class="btn-primary" id="save-draft-btn">
+                Save Draft
+              </button>
+              <button type="button" class="btn-primary" id="pay-now-btn">
+                Pay Now
+              </button>
+              <button type="button" class="btn-danger" id="delete-account-btn">
+                Delete Account
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="links-heading">
+        <h2 id="links-heading">Recent Order Actions</h2>
+        <div class="btn-row">
+          <a href="https://example.com/invoice/INV-2026-001">View Invoice INV-2026-001</a>
+          <button type="button" class="btn-secondary" disabled>
+            Export CSV (Unavailable)
+          </button>
+        </div>
+      </section>
+
+      <footer>
+        NovaCart Pay synthetic fixture for PrivyAgent CH-23 extraction and integration testing.
+      </footer>
+    </div>
+
+    <script>
+      const dynamicRegion = document.getElementById('dynamic-region');
+      const loadDynamicBtn = document.getElementById('load-dynamic-btn');
+      const mutateLabelBtn = document.getElementById('mutate-label-btn');
+      const form = document.getElementById('demo-checkout-form');
+
+      let updateCount = 0;
+      loadDynamicBtn?.addEventListener('click', () => {
+        updateCount += 1;
+        if (dynamicRegion) {
+          dynamicRegion.textContent =
+            'Live Statement Update #' +
+            updateCount +
+            ': Recent synthetic charge INR 1,499 via sample.checkout@testupi.';
+        }
+      });
+
+      mutateLabelBtn?.addEventListener('click', () => {
+        if (mutateLabelBtn) {
+          mutateLabelBtn.textContent = 'Button Identity Changed';
+        }
+      });
+
+      form?.addEventListener('submit', (event) => {
+        event.preventDefault();
+      });
+    </script>
+  </body>
+</html>
