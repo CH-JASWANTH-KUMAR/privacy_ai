@@ -7,7 +7,7 @@ import type {
   SanitizedObservation,
 } from '../../shared/contracts';
 import { assessSensitiveFieldMetadata } from './detect-pii';
-import { verifyOutgoingPayload } from './privacy-guard';
+import { registerCanaryValues, verifyOutgoingPayload } from './privacy-guard';
 import { RedactionSession } from './redact';
 
 export const PRIVACY_ENGINE_VERSION = '1.0.0';
@@ -174,6 +174,14 @@ export async function sanitizeObservation(
       ...session.getTrackedRawValuesForVerification(),
       ...knownSensitiveValues,
     ];
+
+    // Store raw canary values locally in memory for this documentId so
+    // `sendSanitizedToAgent(task, observation)` automatically verifies them
+    // without requiring callers to pass raw values through the browser bridge.
+    registerCanaryValues({
+      documentId: rawObservation.documentId,
+      values: knownRawValues,
+    });
 
     const verification = verifyOutgoingPayload(sanitizedObservation, undefined, {
       knownRawValues,

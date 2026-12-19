@@ -39,6 +39,13 @@ export {
   verifyOutgoingPayload,
   verifyTaskText,
   validateSanitizedObservationStructure,
+  isValidNavigationUrl,
+  registerCanaryValues,
+  getCanaryValuesForDocument,
+  clearCanaryValues,
+  clearAllCanaryValues,
+  MAX_URL_LENGTH,
+  type CanaryRegistration,
   type PrivacyGuardResult,
   type VerifyOptions,
 } from './privacy-guard';
