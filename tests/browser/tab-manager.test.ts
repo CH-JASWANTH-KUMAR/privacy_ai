@@ -13,8 +13,13 @@ describe('classifyTabUrl', () => {
     });
   });
 
-  it('restricts internal browser pages, Chrome Web Store, file URLs, and missing URLs', () => {
-    expect(classifyTabUrl(undefined).restricted).toBe(true);
+  it('treats missing tab URL as awaiting activeTab permission rather than a restricted page', () => {
+    const result = classifyTabUrl(undefined);
+    expect(result.restricted).toBe(false);
+    expect(result.reason).toMatch(/activeTab/i);
+  });
+
+  it('restricts internal browser pages, Chrome Web Store, and file URLs', () => {
     expect(classifyTabUrl('chrome://extensions').restricted).toBe(true);
     expect(classifyTabUrl('chrome-extension://abcdef/sidepanel.html').restricted).toBe(true);
     expect(classifyTabUrl('about:blank').restricted).toBe(true);

@@ -33,9 +33,9 @@ export function classifyTabUrl(url: string | undefined): {
 } {
   if (!url) {
     return {
-      restricted: true,
+      restricted: false,
       reason:
-        'Click the PrivyAgent toolbar icon on this tab to grant temporary activeTab access before scanning.',
+        'Click the AgentKavach toolbar icon on this tab to grant temporary activeTab access before scanning.',
     };
   }
 
@@ -107,7 +107,7 @@ export async function getActiveTabInfo(): Promise<ActiveTabInfo | null> {
 }
 
 /**
- * Ensures the PrivyAgent content script is loaded into the active tab using
+ * Ensures the AgentKavach content script is loaded into the active tab using
  * least-privilege `activeTab` + `scripting` runtime injection (no <all_urls>).
  */
 export async function ensureContentScriptInjected(tabId: number): Promise<{
@@ -161,7 +161,7 @@ export async function ensureContentScriptInjected(tabId: number): Promise<{
         ok: false,
         code: 'PERMISSION_REQUIRED',
         error:
-          'Active-tab permission is required for this page. Click the PrivyAgent toolbar icon while viewing the tab and try again.',
+          'Active-tab permission is required for this page. Click the AgentKavach toolbar icon while viewing the tab and try again.',
       };
     }
     return {
