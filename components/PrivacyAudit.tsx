@@ -96,7 +96,7 @@ export function PrivacyAudit({
       <section className="ak-surface" aria-label="Audit scan summary">
         <div className="ak-list-row" style={{ borderBottom: '1px solid var(--border)' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-            <ShieldCheck size={16} strokeWidth={1.5} color="var(--accent)" aria-hidden="true" />
+            <ShieldCheck size={16} strokeWidth={1.5} color="var(--accent-blue)" aria-hidden="true" />
             <h2 className="ak-section-title">Privacy audit</h2>
           </span>
           <button

@@ -1,11 +1,13 @@
-import { ArrowLeft, Settings, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Settings } from 'lucide-react';
 import type { WorkflowState } from '../lib/browser/contracts';
+import { BrandMark } from './BrandMark';
 
-export type ActiveView = 'overview' | 'agent' | 'audit' | 'activity' | 'settings';
+export type ActiveView = 'agent' | 'overview' | 'audit' | 'activity' | 'settings';
 
 interface AppHeaderProps {
   activeView: ActiveView;
   workflowState: WorkflowState;
+  backendPaired: boolean;
   hasPendingAction: boolean;
   onSelectView: (view: ActiveView) => void;
 }
@@ -18,18 +20,18 @@ const STATE_BADGES: Record<
   scanning: { label: 'Scanning', tone: 'accent' },
   extraction_complete: { label: 'Extracted', tone: 'neutral' },
   integration_pending: { label: 'Unlinked', tone: 'warning' },
-  sanitising: { label: 'Validating', tone: 'accent' },
-  sanitised: { label: 'Sanitised', tone: 'positive' },
+  sanitising: { label: 'Checking', tone: 'accent' },
+  sanitised: { label: 'Verified', tone: 'positive' },
   blocked: { label: 'Blocked', tone: 'danger' },
   error: { label: 'Attention', tone: 'danger' },
-  ai_processing: { label: 'Working', tone: 'accent' },
-  action_proposed: { label: 'Review', tone: 'warning' },
+  ai_processing: { label: 'Thinking', tone: 'accent' },
+  action_proposed: { label: 'Approval', tone: 'warning' },
   action_completed: { label: 'Done', tone: 'positive' },
 };
 
 const TABS: Array<{ id: Exclude<ActiveView, 'settings'>; label: string }> = [
-  { id: 'overview', label: 'Overview' },
   { id: 'agent', label: 'Agent' },
+  { id: 'overview', label: 'Overview' },
   { id: 'audit', label: 'Audit' },
   { id: 'activity', label: 'Activity' },
 ];
@@ -37,6 +39,7 @@ const TABS: Array<{ id: Exclude<ActiveView, 'settings'>; label: string }> = [
 export function AppHeader({
   activeView,
   workflowState,
+  backendPaired,
   hasPendingAction,
   onSelectView,
 }: AppHeaderProps) {
@@ -51,14 +54,14 @@ export function AppHeader({
             <button
               type="button"
               className="ak-icon-btn"
-              onClick={() => onSelectView('overview')}
-              aria-label="Back to overview"
+              onClick={() => onSelectView('agent')}
+              aria-label="Back to AI Agent"
             >
               <ArrowLeft size={16} strokeWidth={1.5} />
             </button>
           ) : (
-            <span className="ak-logo-mark" aria-hidden="true">
-              <ShieldCheck size={16} strokeWidth={1.5} />
+            <span className="ak-logo-wrap">
+              <BrandMark size={22} />
             </span>
           )}
           <div className="ak-brand-text">
@@ -66,19 +69,26 @@ export function AppHeader({
               {isSettings ? 'Settings' : 'AgentKavach'}
             </h1>
             {!isSettings && (
-              <span className={`ak-status-pill ak-tone-${badge.tone}`}>
-                <span className="ak-status-dot" aria-hidden="true" />
-                {badge.label}
-              </span>
+              <span
+                className={`ak-conn-dot ${backendPaired ? 'ak-conn-paired' : ''}`}
+                title={backendPaired ? 'Backend paired' : 'Backend not paired'}
+                aria-label={backendPaired ? 'Backend paired' : 'Backend not paired'}
+              />
             )}
           </div>
         </div>
 
         <div className="ak-header-actions">
+          {!isSettings && (
+            <span className={`ak-status-pill ak-tone-${badge.tone}`}>
+              <span className="ak-status-dot" aria-hidden="true" />
+              {badge.label}
+            </span>
+          )}
           <button
             type="button"
             className="ak-icon-btn"
-            onClick={() => onSelectView(isSettings ? 'overview' : 'settings')}
+            onClick={() => onSelectView(isSettings ? 'agent' : 'settings')}
             aria-label={isSettings ? 'Close settings' : 'Open settings'}
             aria-pressed={isSettings}
             title="Settings"
