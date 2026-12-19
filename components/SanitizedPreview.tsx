@@ -6,12 +6,12 @@ interface SanitizedPreviewProps {
   privacyResult: PrivacyResult | null;
 }
 
-const TOKEN_SPLIT_PATTERN = /(\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+\])/g;
+const TOKEN_SPLIT_PATTERN = /(\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+\])/g;
 
 function renderSanitizedTokens(text: string): ReactNode[] {
   const parts = text.split(TOKEN_SPLIT_PATTERN);
   return parts.map((part, idx) =>
-    /^\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+\]$/.test(part) ? (
+    /^\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+\]$/.test(part) ? (
       <span key={`${idx}-${part}`} className="ak-token-inline">
         {part}
       </span>

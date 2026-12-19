@@ -102,7 +102,7 @@ export function SettingsView({
 
       <section className="ak-surface ak-pad ak-stack-sm" aria-label="Session memory policy">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <ShieldCheck size={16} strokeWidth={1.5} color="var(--accent)" aria-hidden="true" />
+          <ShieldCheck size={16} strokeWidth={1.5} color="var(--accent-blue)" aria-hidden="true" />
           <h2 className="ak-section-title">Session-only memory</h2>
         </div>
         <p className="ak-muted">

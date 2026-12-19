@@ -1,4 +1,4 @@
-import { AlertCircle, ShieldAlert } from 'lucide-react';
+import { AlertCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type {
   AgentAction,
   ElementValidationSnapshot,
@@ -51,15 +51,24 @@ export function ActionApproval({
       aria-label="Proposed browser action"
     >
       <div className="ak-section-head">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <ShieldAlert
-            size={16}
-            strokeWidth={1.5}
-            color={isBlocked ? 'var(--danger)' : 'var(--accent)'}
-            aria-hidden="true"
-          />
+        <span className="ak-inline-head">
+          {isBlocked ? (
+            <ShieldAlert
+              size={16}
+              strokeWidth={1.5}
+              color="var(--danger)"
+              aria-hidden="true"
+            />
+          ) : (
+            <ShieldCheck
+              size={16}
+              strokeWidth={1.5}
+              color="var(--accent-blue)"
+              aria-hidden="true"
+            />
+          )}
           <h3 className="ak-section-title">
-            {isBlocked ? 'Action blocked' : 'Approve action'}
+            {isBlocked ? 'Action blocked locally' : 'Approve proposed action'}
           </h3>
         </span>
         <span className={`ak-status-pill ${isBlocked ? 'ak-tone-danger' : 'ak-tone-accent'}`}>
@@ -69,8 +78,8 @@ export function ActionApproval({
 
       <dl className="ak-approval-dl">
         <div>
-          <dt>{action.type === 'navigate' ? 'Destination' : 'Target'}</dt>
-          <dd style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{targetText}</dd>
+          <dt>{action.type === 'navigate' ? 'Destination' : 'Target element'}</dt>
+          <dd className="ak-mono ak-break">{targetText}</dd>
         </div>
         {explanation && (
           <div>
@@ -100,11 +109,11 @@ export function ActionApproval({
         </button>
         <button
           type="button"
-          className="ak-btn ak-btn-ink"
+          className="ak-btn ak-btn-approve"
           onClick={onApprove}
           disabled={executing || isBlocked}
         >
-          {executing ? 'Executing…' : 'Approve & execute'}
+          {executing ? 'Executing...' : 'Approve & execute'}
         </button>
       </div>
     </section>

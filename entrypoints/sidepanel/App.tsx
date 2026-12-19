@@ -69,7 +69,7 @@ function createLogEntry(
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<ActiveView>('overview');
+  const [activeView, setActiveView] = useState<ActiveView>('agent');
   const [activeTab, setActiveTab] = useState<ActiveTabInfo | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -79,6 +79,8 @@ export default function App() {
 
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentErrorRequestId, setAgentErrorRequestId] = useState<string | null>(null);
+  const [lastFailedTask, setLastFailedTask] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [pendingAction, setPendingAction] = useState<PendingActionState | null>(null);
@@ -207,6 +209,8 @@ export default function App() {
     setPrivacyResult(null);
     setMessages([]);
     setAgentError(null);
+    setAgentErrorRequestId(null);
+    setLastFailedTask(null);
     setPendingAction(null);
     setWorkflowState('scanning');
 
@@ -343,6 +347,8 @@ export default function App() {
       if (!privacyResult || !scanMeta) return;
       setAgentLoading(true);
       setAgentError(null);
+      setAgentErrorRequestId(null);
+      setLastFailedTask(null);
       setPendingAction(null);
       setWorkflowState('ai_processing');
 
@@ -414,7 +420,10 @@ export default function App() {
         }
       } catch (err) {
         const safeErr = toSafeErrorMessage(err, 'AI request failed.');
+        const reqMatch = /\b(req_[a-zA-Z0-9-]+)\b/.exec(safeErr);
         setAgentError(safeErr);
+        setAgentErrorRequestId(reqMatch?.[1] ?? null);
+        setLastFailedTask(task);
         setWorkflowState('error');
         appendLog('agent_error', 'AI request failed', safeErr);
       } finally {
@@ -487,11 +496,17 @@ export default function App() {
     setWorkflowState(isAgentEnabled ? 'sanitised' : 'idle');
   }, [appendLog, isAgentEnabled, pendingAction]);
 
+  const handleRetryLastTask = useCallback(() => {
+    if (!lastFailedTask || agentLoading) return;
+    void handleSubmitTask(lastFailedTask);
+  }, [agentLoading, handleSubmitTask, lastFailedTask]);
+
   return (
     <div className="ak-shell">
       <AppHeader
         activeView={activeView}
         workflowState={workflowState}
+        backendPaired={backendPaired}
         hasPendingAction={pendingAction !== null}
         onSelectView={setActiveView}
       />
@@ -536,9 +551,12 @@ export default function App() {
           enabled={isAgentEnabled}
           backendPaired={backendPaired}
           hasVerifiedScan={hasVerifiedScan}
+          workflowState={workflowState}
           disabledReason={agentDisabledReason}
           loading={agentLoading}
           error={agentError}
+          errorRequestId={agentErrorRequestId}
+          lastFailedTask={lastFailedTask}
           messages={messages}
           approvalSlot={
             pendingAction ? (
@@ -554,6 +572,7 @@ export default function App() {
             ) : undefined
           }
           onSubmitTask={(task) => void handleSubmitTask(task)}
+          onRetryLastTask={handleRetryLastTask}
           onGoToOverview={() => setActiveView('overview')}
           onOpenSettings={() => setActiveView('settings')}
         />
