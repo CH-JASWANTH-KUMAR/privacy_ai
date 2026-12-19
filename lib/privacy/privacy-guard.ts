@@ -205,7 +205,7 @@ const ALLOWED_ELEMENT_KEYS = new Set([
 const SENSITIVE_TASK_KEYWORD_PATTERN =
   /\b(?:password|passwd|passcode|otp|one[- ]time[- ]code|cvv|cvc|pin|api[-_ ]?key|secret[-_ ]?key|private[-_ ]?key|access[-_ ]?token)\s*(?:is|=|:)\s*\S+/i;
 
-const PLACEHOLDER_ONLY_PATTERN = /^\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+\]$/;
+const PLACEHOLDER_ONLY_PATTERN = /^\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+\]$/;
 
 const UNSAFE_URL_SCHEME_PATTERN = /^(?:javascript|vbscript|data|blob|file):/i;
 
