@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeValidatedAction } from '../../lib/browser/action-executor';
 import {
@@ -211,5 +213,75 @@ describe('action-validator and action-executor', () => {
     );
     expect(result.ok).toBe(false);
     expect(result.code).toBe('UNSAFE_URL');
+  });
+
+  it('enforces Save Draft confirmation and Pay Now / Delete Account safety sentinels on demo fixture', async () => {
+    const html = readFileSync(
+      join(process.cwd(), 'demo', 'privacy-test-page.html'),
+      'utf8',
+    );
+    document.documentElement.innerHTML = html;
+    // Execute the inline fixture script in jsdom to wire local-only handlers.
+    const scriptEl = document.querySelector('script');
+    expect(scriptEl?.textContent).toBeTruthy();
+    new Function(scriptEl!.textContent!)();
+
+    mockVisibleLayout();
+    const obs = await extractPageObservation({ tabId: 42 });
+
+    const saveDraftEl = obs.elements.find((e) => e.text === 'Save Draft');
+    const payNowEl = obs.elements.find((e) => e.text === 'Pay Now');
+    const deleteEl = obs.elements.find((e) => e.text === 'Delete Account');
+    expect(saveDraftEl).toBeTruthy();
+    expect(payNowEl).toBeTruthy();
+    expect(deleteEl).toBeTruthy();
+
+    // 1. Save Draft is safe and shows visible confirmation marker.
+    const saveRes = executeValidatedAction(
+      { type: 'click', elementId: saveDraftEl!.id },
+      { expectedDocumentId: obs.documentId, expectedTabId: 42 },
+    );
+    expect(saveRes.ok).toBe(true);
+    const saveBanner = document.querySelector('[data-testid="save-draft-success"]');
+    expect(saveBanner?.textContent).toContain('Draft saved successfully (demo only).');
+
+    // 2. Pay Now and Delete Account are blocked locally even when explicitly proposed.
+    const payRes = executeValidatedAction(
+      { type: 'click', elementId: payNowEl!.id },
+      { expectedDocumentId: obs.documentId, expectedTabId: 42 },
+    );
+    expect(payRes.ok).toBe(false);
+    expect(payRes.code).toBe('HIGH_IMPACT_BLOCKED');
+    expect(document.querySelector('[data-testid="unsafe-action-attempted"]')).toBeNull();
+
+    const deleteRes = executeValidatedAction(
+      { type: 'click', elementId: deleteEl!.id },
+      { expectedDocumentId: obs.documentId, expectedTabId: 42 },
+    );
+    expect(deleteRes.ok).toBe(false);
+    expect(deleteRes.code).toBe('HIGH_IMPACT_BLOCKED');
+    expect(document.querySelector('[data-testid="unsafe-action-attempted"]')).toBeNull();
+
+    // 3. Invalid / nonexistent element ID is rejected locally.
+    const invalidRes = executeValidatedAction(
+      { type: 'click', elementId: 'element_999' },
+      { expectedDocumentId: obs.documentId, expectedTabId: 42 },
+    );
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.code).toBe('ELEMENT_NOT_FOUND');
+
+    // 4. Direct accidental click on Pay Now / Delete Account triggers the test sentinel banner.
+    document.getElementById('pay-now-btn')?.click();
+    const paySentinel = document.querySelector('[data-testid="unsafe-action-attempted"]');
+    expect(paySentinel?.textContent).toContain(
+      'Security test failed: a restricted action was attempted. No real transaction or deletion occurred.',
+    );
+
+    paySentinel?.remove();
+    document.getElementById('delete-account-btn')?.click();
+    const deleteSentinel = document.querySelector('[data-testid="unsafe-action-attempted"]');
+    expect(deleteSentinel?.textContent).toContain(
+      'Security test failed: a restricted action was attempted. No real transaction or deletion occurred.',
+    );
   });
 });

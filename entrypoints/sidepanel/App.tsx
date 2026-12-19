@@ -4,6 +4,7 @@ import { ActivityLog } from '../../components/ActivityLog';
 import { AgentChat, type ChatMessage } from '../../components/AgentChat';
 import { AppHeader, type ActiveView } from '../../components/AppHeader';
 import { DetectionResults } from '../../components/DetectionResults';
+import { PrivacyAudit } from '../../components/PrivacyAudit';
 import { PrivacyStatus } from '../../components/PrivacyStatus';
 import { SanitizedPreview } from '../../components/SanitizedPreview';
 import { ScanButton } from '../../components/ScanButton';
@@ -33,16 +34,25 @@ import {
   clearAllCanaryValues,
   clearCanaryValues,
   hasEgressAuthToken,
+  PrivacyGatewayError,
   setEgressAuthToken,
 } from '../../lib/privacy';
+import type {
+  AuditScanMetadata,
+  EgressEvidenceRecord,
+} from '../../lib/browser/privacy-audit';
 
 interface ScanMeta {
   tabId: number;
   documentId: string;
+  pageTitle: string;
+  pageOrigin: string | null;
   capturedAt: string;
   truncated: boolean;
   truncationReasons: string[];
   stats: ExtractionStats;
+  scanDurationMs: number | null;
+  sanitizedPayloadBytes: number | null;
 }
 
 interface PendingActionState {
@@ -89,6 +99,7 @@ export default function App() {
   const [backendPaired, setBackendPaired] = useState<boolean>(() => hasEgressAuthToken());
 
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
+  const [egressHistory, setEgressHistory] = useState<EgressEvidenceRecord[]>([]);
 
   // In-memory tracker for clearing obsolete canary buckets on rescan, navigation, or tab close.
   const activeCanaryRef = useRef<{ documentId: string; tabId: number; url?: string } | null>(null);
@@ -216,6 +227,7 @@ export default function App() {
 
     appendLog('scan_started', 'Local page scan started');
 
+    const scanStartedAt = performance.now();
     try {
       const response = await sendBackgroundMessage({ type: 'SCAN_ACTIVE_TAB' });
 
@@ -231,6 +243,7 @@ export default function App() {
       }
 
       const { tab, observation } = response;
+      const scanDurationMs = Math.max(0, Math.round(performance.now() - scanStartedAt));
       setActiveTab(tab);
       setWorkflowState('extraction_complete');
 
@@ -238,10 +251,14 @@ export default function App() {
       setScanMeta({
         tabId: tab.tabId,
         documentId: observation.documentId,
+        pageTitle: tab.title,
+        pageOrigin: tab.origin ?? null,
         capturedAt: observation.capturedAt,
         truncated: observation.truncated,
         truncationReasons: observation.truncationReasons,
         stats: observation.stats,
+        scanDurationMs,
+        sanitizedPayloadBytes: null,
       });
 
       appendLog(
@@ -269,6 +286,14 @@ export default function App() {
           tabId: tab.tabId,
           url: tab.url,
         };
+        const sanitizedPayloadBytes = new TextEncoder().encode(
+          JSON.stringify(result.observation),
+        ).length;
+        setScanMeta((prev) =>
+          prev && prev.documentId === observation.documentId
+            ? { ...prev, sanitizedPayloadBytes }
+            : prev,
+        );
       } else {
         clearCanaryValues(observation.documentId);
       }
@@ -371,6 +396,21 @@ export default function App() {
           modelLabel: response.modelLabel,
         };
         setMessages((prev) => [...prev, assistantMsg]);
+        setEgressHistory((prev) =>
+          [
+            {
+              id: `eg_${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              requestId: response.requestId ?? null,
+              outcome: 'success' as const,
+              httpStatus: 200,
+              sanitizedPayloadBytes: scanMeta.sanitizedPayloadBytes,
+              retryCount: null,
+              summary: 'Sanitised request completed',
+            },
+            ...prev,
+          ].slice(0, 30),
+        );
         appendLog('agent_response_received', 'AI response received');
 
         if (response.proposedAction) {
@@ -421,6 +461,27 @@ export default function App() {
       } catch (err) {
         const safeErr = toSafeErrorMessage(err, 'AI request failed.');
         const reqMatch = /\b(req_[a-zA-Z0-9-]+)\b/.exec(safeErr);
+        const isBlocked =
+          err instanceof PrivacyGatewayError && err.code === 'PRIVACY_BLOCKED';
+        const statusMatch = safeErr.match(/\b(400|401|403|405|422|429|500|502|503|504)\b/);
+        const httpStatus = statusMatch ? Number(statusMatch[1]) : null;
+        setEgressHistory((prev) =>
+          [
+            {
+              id: `eg_${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              requestId: reqMatch?.[1] ?? null,
+              outcome: (isBlocked ? 'blocked' : 'error') as 'blocked' | 'error',
+              httpStatus,
+              sanitizedPayloadBytes: scanMeta.sanitizedPayloadBytes,
+              retryCount: null,
+              summary: isBlocked
+                ? 'Outbound request blocked locally'
+                : 'AI request failed',
+            },
+            ...prev,
+          ].slice(0, 30),
+        );
         setAgentError(safeErr);
         setAgentErrorRequestId(reqMatch?.[1] ?? null);
         setLastFailedTask(task);
@@ -575,6 +636,29 @@ export default function App() {
           onRetryLastTask={handleRetryLastTask}
           onGoToOverview={() => setActiveView('overview')}
           onOpenSettings={() => setActiveView('settings')}
+        />
+      )}
+
+      {activeView === 'audit' && (
+        <PrivacyAudit
+          scanMeta={
+            scanMeta
+              ? ({
+                  pageTitle: scanMeta.pageTitle,
+                  pageOrigin: scanMeta.pageOrigin,
+                  capturedAt: scanMeta.capturedAt,
+                  truncated: scanMeta.truncated,
+                  stats: scanMeta.stats,
+                  scanDurationMs: scanMeta.scanDurationMs,
+                  sanitizedPayloadBytes: scanMeta.sanitizedPayloadBytes,
+                } satisfies AuditScanMetadata)
+              : null
+          }
+          engineMode={engineStatus.mode}
+          privacyResult={privacyResult}
+          workflowState={workflowState}
+          backendPaired={backendPaired}
+          egressHistory={egressHistory}
         />
       )}
 

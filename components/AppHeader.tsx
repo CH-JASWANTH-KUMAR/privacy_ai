@@ -2,7 +2,7 @@ import { ArrowLeft, Settings } from 'lucide-react';
 import type { WorkflowState } from '../lib/browser/contracts';
 import { BrandMark } from './BrandMark';
 
-export type ActiveView = 'agent' | 'overview' | 'activity' | 'settings';
+export type ActiveView = 'agent' | 'overview' | 'audit' | 'activity' | 'settings';
 
 interface AppHeaderProps {
   activeView: ActiveView;
@@ -30,8 +30,9 @@ const STATE_BADGES: Record<
 };
 
 const TABS: Array<{ id: Exclude<ActiveView, 'settings'>; label: string }> = [
-  { id: 'agent', label: 'AI Agent' },
+  { id: 'agent', label: 'Agent' },
   { id: 'overview', label: 'Overview' },
+  { id: 'audit', label: 'Audit' },
   { id: 'activity', label: 'Activity' },
 ];
 
