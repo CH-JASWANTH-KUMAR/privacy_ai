@@ -1,0 +1,29 @@
+{
+  "name": "privyagent-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PrivyAgent — Your browser. Your data. Your control.",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "compile": "tsc --noEmit",
+    "test": "vitest run",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@wxt-dev/module-react": "^1.1.5",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.5.0",
+    "wxt": "^0.21.3"
+  }
+}
