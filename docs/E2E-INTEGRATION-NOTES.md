@@ -18,12 +18,16 @@
 
 ---
 
-## 2. Canary Validation (`knownRawValues`) Inspection
+## 2. Canary Validation Lifecycle (`lib/privacy/privacy-guard.ts` + `entrypoints/sidepanel/App.tsx`)
 
-- `lib/privacy/egress-client.ts` accepts an optional 3rd parameter `knownRawValues?: readonly string[]` on `sendSanitizedToAgent(task, observation, knownRawValues)`.
-- `lib/privacy/sanitize.ts` does **not** return `knownRawValues` across the privacy boundary (intentionally avoiding exposing raw PII to the side panel / React state / logs / storage).
-- Internal canary verification already executes inside `sanitizeObservation()` before returning `status: 'sanitized'` and `gatewayVerified: true`.
-- To avoid passing raw PII into UI state, `privacy-bridge.ts` does **not** extract or cache raw values from `RawObservation`.
+- `sanitizeObservation()` registers raw canary values in memory keyed by `documentId`.
+- `documentCanaryStore` enforces a bounded TTL (`CANARY_TTL_MS = 15 min`), max document buckets (`MAX_CANARY_DOCUMENTS = 32`, LRU eviction), and max entries per document (`MAX_CANARIES_PER_DOCUMENT = 500`).
+- `entrypoints/sidepanel/App.tsx` tracks the active `{ documentId, tabId, url }` in an in-memory `useRef` (never in React state, logs, or storage) and clears obsolete canary values on:
+  - Fresh scan (`clearActiveCanary()` before starting, and `clearCanaryValues(docId)` if blocked/pending).
+  - Tab navigation or reload (`browser.tabs.onUpdated`).
+  - Tab closure (`browser.tabs.onRemoved`).
+  - Side panel unmount (`clearAllCanaryValues()`).
+- Current valid observations retain their canaries until invalidated so subsequent AI tasks remain verified.
 
 ---
 

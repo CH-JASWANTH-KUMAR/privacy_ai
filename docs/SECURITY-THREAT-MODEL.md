@@ -48,11 +48,9 @@
 
 ---
 
-## 4. Unimplemented Protections & Assumptions (Not Claimed Verified)
+## 4. Updated Status After Finalization (`feat/privyagent-finalization`)
 
-- **PII detection & redaction (`lib/privacy/**`)**: Owned by Member 2; not present in this repository.
-- **Outbound privacy verification gateway (`server/**` / `lib/privacy/**`)**: Owned by Member 2; not present in this repository.
-- **AI reasoning backend**: Owned by Member 2; not present in this repository.
-- **Visual face detection & screenshot redaction**: Deferred and disabled until Member 2 implements and verifies it.
-- **Cross-origin iframes, closed Shadow DOM, `<canvas>`, PDFs**: Excluded by design in this browser layer.
-- **Prompt injection defense in AI reasoning**: Must be enforced by Member 2's backend and model layer; the browser layer limits blast radius via restricted actions and mandatory human approval.
+- **Local privacy engine & outbound gateway (`lib/privacy/**`)**: Implemented, wired into `entrypoints/sidepanel/main.tsx`, and verified by automated tests (`tests/privacy/**` + `tests/browser/e2e-integration.test.ts`). Strict nested key allowlists, double percent-decode URL scanning, circular object rejection, and loopback-only default endpoint restriction are active.
+- **Canary lifecycle**: Bounded TTL (15 min), LRU cap (32 docs / 500 entries), and automatic clearing on rescan, navigation, tab closure, and unmount.
+- **Local backend authentication (`server/index.ts`)**: `POST /api/agent` requires `Authorization: Bearer <PRIVYAGENT_AUTH_TOKEN>` (timing-safe SHA-256 comparison). Returns `503` if unconfigured, `401` if invalid/missing, `405` for non-POST, and `403` for unlisted CORS origins (`ALLOW_LOCALHOST_CORS` defaults to `false`). Does not protect against a fully compromised host / same-OS-user malicious process.
+- **Still unimplemented / pending live test:** Person names, addresses, DOBs, non-Luhn cards, visual screenshot/face redaction (disabled), live external Gemini/OpenAI API verification (no key in this environment), and interactive Chrome `Load unpacked` QA.

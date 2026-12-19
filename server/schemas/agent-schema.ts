@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidNavigationUrl } from '../../lib/privacy/privacy-guard';
+import { isValidNavigationUrl } from '../../lib/privacy/privacy-guard.ts';
 
 /**
  * Strict Zod schemas for the PrivyAgent AI backend (`POST /api/agent`).
