@@ -1,4 +1,4 @@
-# PrivyAgent — Final E2E Test Report
+# AgentKavach — Final E2E Test Report
 
 **Branch:** `feat/privyagent-finalization`  
 **Base:** `origin/main` (`818e34b`, includes PR #5 and PR #6)  
@@ -22,7 +22,7 @@
 ## 2. Live Backend Startup Verification (Node v24.18.0)
 
 Started real `node --env-file-if-exists=server/.env server/index.ts` on `127.0.0.1:8799` with synthetic `PRIVYAGENT_AUTH_TOKEN` (no external LLM key set):
-- `GET /health` → **HTTP 200** `{"status":"ok","service":"privyagent-backend","aiConfigured":false,"authConfigured":true,"modelLabel":"unconfigured"}` (no token exposed).
+- `GET /health` → **HTTP 200** `{"status":"ok","service":"privyagent-backend","aiConfigured":false,"authConfigured":true,"modelLabel":"unconfigured"}` (captured prior to rebrand; service identifier is now `agentkavach-backend`; no token exposed).
 - `POST /api/agent` (missing Bearer token) → **HTTP 401**.
 - `POST /api/agent` (Origin `http://localhost:5173`, default restrictive CORS) → **HTTP 403**.
 

@@ -1,5 +1,5 @@
 /**
- * Canonical shared contracts for PrivyAgent (CH-23 — SHORE Hackathon).
+ * Canonical shared contracts for AgentKavach (CH-23 — SHORE Hackathon).
  *
  * Owned by Member 2 (`feat/privacy-backend`).
  * Preserves full compatibility with Member 1's temporary mirror at

@@ -1,4 +1,4 @@
-# PrivyAgent — Demo Guide
+# AgentKavach — Demo Guide
 
 1. **Install & build:**
    ```bash
@@ -24,7 +24,7 @@
    ```
    Open `http://127.0.0.1:4173/privacy-test-page.html`.
 5. **Pair & run workflow:**
-   - Click the **PrivyAgent** toolbar icon to open the side panel and grant `activeTab`.
+   - Click the **AgentKavach** toolbar icon to open the side panel and grant `activeTab`.
    - Paste `PRIVYAGENT_AUTH_TOKEN` into **Local Backend Pairing** and click **Pair** (stored strictly in memory; input clears immediately).
    - Click **Scan Page** and confirm:
      - Status moves `Idle → Scanning → Extracted → Sanitising → Sanitised`.

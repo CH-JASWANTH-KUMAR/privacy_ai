@@ -10,7 +10,7 @@ import {
 } from './detect-pii.ts';
 
 /**
- * Local redaction engine for PrivyAgent (browser-compatible, in-memory only).
+ * Local redaction engine for AgentKavach (browser-compatible, in-memory only).
  *
  * Guarantees:
  * - Stable typed placeholders across a single observation session

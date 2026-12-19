@@ -192,7 +192,7 @@ export function createAgentServer(options: ServerOptions = {}): Server {
     if (method === 'GET' && pathname === '/health') {
       sendJson(res, 200, {
         status: 'ok',
-        service: 'privyagent-backend',
+        service: 'agentkavach-backend',
         aiConfigured: aiProvider.isConfigured,
         authConfigured: expectedToken.length > 0,
         modelLabel: aiProvider.modelLabel,
@@ -266,7 +266,7 @@ if (isMainModule) {
       ? 'configured'
       : 'MISSING (set PRIVYAGENT_AUTH_TOKEN in server/.env)';
     console.log(
-      `PrivyAgent AI backend listening on http://${host}:${port} (auth: ${authState})`,
+      `AgentKavach AI backend listening on http://${host}:${port} (auth: ${authState})`,
     );
   });
 }

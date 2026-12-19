@@ -1,7 +1,7 @@
 import type { PrivacyCategory, RawInteractiveElement } from '../../shared/contracts';
 
 /**
- * Local PII detection engine for PrivyAgent (browser-compatible, zero Node deps).
+ * Local PII detection engine for AgentKavach (browser-compatible, zero Node deps).
  *
  * Design principles:
  * - Regex matches are heuristics, not proof of identity validity.

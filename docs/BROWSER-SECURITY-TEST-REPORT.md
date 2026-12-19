@@ -1,4 +1,4 @@
-# PrivyAgent — Browser Security Test Report
+# AgentKavach — Browser Security Test Report
 
 **Branch:** `feat/browser-security-hardening`  
 **Date:** 2026-12-19  

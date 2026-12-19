@@ -1,5 +1,5 @@
 /**
- * Public browser-compatible exports for PrivyAgent's local privacy engine
+ * Public browser-compatible exports for AgentKavach's local privacy engine
  * and outbound security gateway.
  *
  * Integration with Member 1's `lib/browser/privacy-bridge.ts`:
