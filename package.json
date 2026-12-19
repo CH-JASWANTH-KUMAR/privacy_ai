@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:privacy": "vitest run --config vitest.privacy.config.ts",
     "test:all": "vitest run && vitest run --config vitest.privacy.config.ts",
-    "server:dev": "node server/index.ts",
+    "server:dev": "node --env-file-if-exists=server/.env server/index.ts",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
