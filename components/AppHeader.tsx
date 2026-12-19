@@ -1,7 +1,7 @@
 import { ArrowLeft, Settings, ShieldCheck } from 'lucide-react';
 import type { WorkflowState } from '../lib/browser/contracts';
 
-export type ActiveView = 'overview' | 'agent' | 'activity' | 'settings';
+export type ActiveView = 'overview' | 'agent' | 'audit' | 'activity' | 'settings';
 
 interface AppHeaderProps {
   activeView: ActiveView;
@@ -29,7 +29,8 @@ const STATE_BADGES: Record<
 
 const TABS: Array<{ id: Exclude<ActiveView, 'settings'>; label: string }> = [
   { id: 'overview', label: 'Overview' },
-  { id: 'agent', label: 'AI Agent' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'audit', label: 'Audit' },
   { id: 'activity', label: 'Activity' },
 ];
 
