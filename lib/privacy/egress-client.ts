@@ -10,7 +10,7 @@ import {
 } from './privacy-guard.ts';
 
 /**
- * Single approved outbound egress client for PrivyAgent.
+ * Single approved outbound egress client for AgentKavach.
  *
  * Security invariants:
  * - Every external AI request MUST pass through this module.
@@ -240,7 +240,7 @@ function validateAgentResponse(payload: unknown): AgentResponse {
 /**
  * Approved outbound gateway call.
  * Validates both `task` and `observation` locally before performing HTTP POST
- * to the PrivyAgent AI backend. Never retries automatically.
+ * to the AgentKavach AI backend. Never retries automatically.
  */
 export async function sendSanitizedToAgent(
   task: string,
@@ -334,7 +334,7 @@ export async function sendSanitizedToAgent(
     }
     throw new PrivacyGatewayError(
       'BACKEND_ERROR',
-      'Unable to reach the PrivyAgent AI backend.',
+      'Unable to reach the AgentKavach AI backend.',
     );
   } finally {
     clearTimeout(timeoutId);

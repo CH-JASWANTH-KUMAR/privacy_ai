@@ -1,8 +1,8 @@
-# PrivyAgent
+# AgentKavach
 
 > **Your browser. Your data. Your control.**
 
-CH-23 (SHORE Hackathon) — Privacy-Preserving Browser AI Agent built with **WXT**, **React 19**, **TypeScript (strict)**, **Zod**, and a local **Node.js 24** HTTP backend.
+CH-23 (SHORE Hackathon) — AgentKavach locally detects and redacts sensitive browser information before allowing sanitised context to reach cloud AI models. Built with **WXT**, **React 19**, **TypeScript (strict)**, **Zod**, and a local **Node.js 24** HTTP backend.
 
 ---
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isValidNavigationUrl } from '../../lib/privacy/privacy-guard.ts';
 
 /**
- * Strict Zod schemas for the PrivyAgent AI backend (`POST /api/agent`).
+ * Strict Zod schemas for the AgentKavach AI backend (`POST /api/agent`).
  *
  * All observation schemas use `.strict()` so unexpected raw-observation keys
  * (such as `visibleText`, `value`, `valueExcluded`, `stats`, `screenshot`,

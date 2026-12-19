@@ -1,148 +1,123 @@
-import { useState, type FormEvent } from 'react';
+import { KeyRound, Lock, ScanLine, ShieldCheck } from 'lucide-react';
 import type {
   PrivacyEngineMode,
   PrivacyResult,
-  VisualPerceptionBoundaryStatus,
   WorkflowState,
 } from '../lib/browser/contracts';
 
 interface PrivacyStatusProps {
   engineMode: PrivacyEngineMode;
-  engineMessage: string;
   privacyResult: PrivacyResult | null;
   workflowState: WorkflowState;
-  visualBoundary: VisualPerceptionBoundaryStatus;
+  hasScan: boolean;
   backendPaired: boolean;
-  onSavePairingToken: (token: string) => void;
-  onClearPairingToken: () => void;
+  onOpenSettings: () => void;
 }
 
+/**
+ * Displays honest, strictly separated states for:
+ * 1. Local page scan
+ * 2. Privacy validation gateway
+ * 3. Local backend pairing
+ */
 export function PrivacyStatus({
   engineMode,
-  engineMessage,
   privacyResult,
   workflowState,
-  visualBoundary,
+  hasScan,
   backendPaired,
-  onSavePairingToken,
-  onClearPairingToken,
+  onOpenSettings,
 }: PrivacyStatusProps) {
-  const [tokenInput, setTokenInput] = useState('');
-
-  let tone: 'pending' | 'verified' | 'blocked' | 'idle' =
-    engineMode === 'pending' ? 'pending' : 'idle';
-  let title =
-    engineMode === 'pending'
-      ? 'Privacy Engine Integration Pending'
-      : 'Privacy Engine Connected';
-  let body = engineMessage;
-
-  if (workflowState === 'sanitising') {
-    tone = 'pending';
-    title = 'Sanitising Local Observation';
-    body = 'Passing the in-memory observation through the privacy engine and outbound gateway…';
-  } else if (workflowState === 'extraction_complete') {
-    tone = 'idle';
-    title = 'Local Extraction Complete';
-    body = 'Structured DOM observation captured locally in memory. Preparing privacy check…';
-  } else if (privacyResult?.status === 'sanitized') {
-    if (privacyResult.gatewayVerified) {
-      tone = 'verified';
-      title = 'Sanitised & Gateway Verified';
-      body = privacyResult.engineVersion
-        ? `Verified by privacy engine ${privacyResult.engineVersion}. Only sanitised data may be sent to the AI backend.`
-        : 'Observation passed local sanitisation and outbound gateway verification.';
-    } else {
-      tone = 'blocked';
-      title = 'Gateway Verification Incomplete';
-      body = 'Sanitisation returned without gateway verification. AI requests remain locked.';
-    }
-  } else if (privacyResult?.status === 'blocked') {
-    tone = 'blocked';
-    title = 'Outbound Request Blocked';
-    body = privacyResult.reason;
-  } else if (privacyResult?.status === 'integration_pending') {
-    tone = 'pending';
-    title = 'Privacy Engine Integration Pending';
-    body = privacyResult.reason;
+  let scanLabel = 'Not scanned';
+  let scanTone: 'neutral' | 'accent' | 'positive' | 'danger' = 'neutral';
+  if (workflowState === 'scanning') {
+    scanLabel = 'Scanning';
+    scanTone = 'accent';
+  } else if (workflowState === 'error' && !hasScan) {
+    scanLabel = 'Failed';
+    scanTone = 'danger';
+  } else if (hasScan) {
+    scanLabel = 'Complete';
+    scanTone = 'positive';
   }
 
-  const handlePairSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = tokenInput.trim();
-    if (!trimmed) return;
-    onSavePairingToken(trimmed);
-    // Clear input state immediately so the token is not retained in the DOM input.
-    setTokenInput('');
-  };
+  let privacyLabel = 'Waiting';
+  let privacyTone: 'neutral' | 'accent' | 'positive' | 'warning' | 'danger' = 'neutral';
+  if (workflowState === 'sanitising') {
+    privacyLabel = 'Checking';
+    privacyTone = 'accent';
+  } else if (engineMode === 'pending' || privacyResult?.status === 'integration_pending') {
+    privacyLabel = 'Not connected';
+    privacyTone = 'warning';
+  } else if (privacyResult?.status === 'blocked') {
+    privacyLabel = 'Blocked';
+    privacyTone = 'danger';
+  } else if (privacyResult?.status === 'sanitized') {
+    if (privacyResult.gatewayVerified) {
+      privacyLabel = 'Verified';
+      privacyTone = 'positive';
+    } else {
+      privacyLabel = 'Unverified';
+      privacyTone = 'danger';
+    }
+  }
 
   return (
-    <section className="pa-card">
-      <div className="pa-section-head">
-        <h2>Privacy Protection</h2>
-        <span className={`pa-pill pa-pill-${tone}`}>
-          {tone === 'verified'
-            ? 'Verified'
-            : tone === 'blocked'
-              ? 'Blocked'
-              : tone === 'pending'
-                ? 'Pending'
-                : 'Standby'}
-        </span>
-      </div>
+    <section className="ak-surface" aria-label="Protection status">
+      <ul className="ak-row-list">
+        <li className="ak-list-row">
+          <span className="ak-row-label-group">
+            <ScanLine size={16} strokeWidth={1.5} />
+            Local scan
+          </span>
+          <span className={`ak-status-pill ak-tone-${scanTone}`}>
+            <span className="ak-status-dot" aria-hidden="true" />
+            {scanLabel}
+          </span>
+        </li>
 
-      <div className={`pa-status-box pa-status-${tone}`}>
-        <strong>{title}</strong>
-        <p>{body}</p>
-      </div>
+        <li className="ak-list-row">
+          <span className="ak-row-label-group">
+            <ShieldCheck size={16} strokeWidth={1.5} />
+            Privacy check
+          </span>
+          <span className={`ak-status-pill ak-tone-${privacyTone}`}>
+            <span className="ak-status-dot" aria-hidden="true" />
+            {privacyLabel}
+          </span>
+        </li>
 
-      <div className="pa-visual-note">
-        <span className="pa-muted-mono">Local Backend Pairing</span>
-        <span className={`pa-pill ${backendPaired ? 'pa-pill-verified' : 'pa-pill-pending'}`}>
-          {backendPaired ? 'Paired (Memory)' : 'Unpaired'}
-        </span>
-        <form className="pa-pair-form" onSubmit={handlePairSubmit}>
-          <label htmlFor="pa-pairing-token" className="pa-sr-only">
-            Local backend pairing token
-          </label>
-          <input
-            id="pa-pairing-token"
-            type="password"
-            className="pa-input"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={
-              backendPaired
-                ? 'Paired for this session (enter new token to replace)'
-                : 'Paste PRIVYAGENT_AUTH_TOKEN (in-memory only)'
-            }
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="pa-btn pa-btn-secondary pa-btn-sm"
-            disabled={tokenInput.trim().length === 0}
-          >
-            Pair
-          </button>
-          {backendPaired && (
+        <li className="ak-list-row">
+          <span className="ak-row-label-group">
+            <KeyRound size={16} strokeWidth={1.5} />
+            Backend pairing
+          </span>
+          {backendPaired ? (
+            <span className="ak-status-pill ak-tone-positive">
+              <span className="ak-status-dot" aria-hidden="true" />
+              Paired
+            </span>
+          ) : (
             <button
               type="button"
-              className="pa-btn pa-btn-secondary pa-btn-sm"
-              onClick={onClearPairingToken}
+              className="ak-btn-link"
+              onClick={onOpenSettings}
+              style={{ fontSize: '12.5px' }}
             >
-              Clear
+              Set pairing token
             </button>
           )}
-        </form>
-      </div>
+        </li>
+      </ul>
 
-      <div className="pa-visual-note">
-        <span className="pa-muted-mono">Screenshot Pipeline</span>
-        <span className="pa-pill pa-pill-idle">Disabled</span>
-        <p>{visualBoundary.reason}</p>
-      </div>
+      {privacyResult?.status === 'blocked' && (
+        <div style={{ padding: '0 16px 12px' }}>
+          <div className="ak-banner ak-banner-error" role="alert">
+            <Lock size={15} strokeWidth={1.5} />
+            <span>{privacyResult.reason}</span>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

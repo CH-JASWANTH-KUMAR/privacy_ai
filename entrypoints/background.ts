@@ -14,14 +14,25 @@ import {
 } from '../lib/browser/tab-manager';
 
 export default defineBackground(() => {
-  // Open the PrivyAgent side panel directly when the user clicks the extension action icon.
+  // Explicitly handle toolbar clicks so Chrome/Brave grants activeTab on every click
+  // and opens the side panel without toggling it closed on a newly focused tab.
   if (browser.sidePanel?.setPanelBehavior) {
     browser.sidePanel
-      .setPanelBehavior({ openPanelOnActionClick: true })
+      .setPanelBehavior({ openPanelOnActionClick: false })
       .catch(() => {
         // Ignore on browsers/versions that do not support setPanelBehavior.
       });
   }
+
+  browser.action?.onClicked?.addListener((tab) => {
+    if (browser.sidePanel?.open && typeof tab.windowId === 'number') {
+      void browser.sidePanel.open({ windowId: tab.windowId }).catch(() => {
+        if (typeof tab.id === 'number') {
+          void browser.sidePanel.open({ tabId: tab.id }).catch(() => {});
+        }
+      });
+    }
+  });
 
   browser.runtime.onMessage.addListener(
     (

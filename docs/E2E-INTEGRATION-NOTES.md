@@ -1,4 +1,4 @@
-# PrivyAgent — End-to-End Browser Integration Notes
+# AgentKavach — End-to-End Browser Integration Notes
 
 **Branch:** `feat/e2e-browser-integration`  
 **Base:** `origin/main` (`a90689b`)

@@ -1,4 +1,4 @@
-# PrivyAgent — Pre-Integration QA Checklist
+# AgentKavach — Pre-Integration QA Checklist
 
 **Branch:** `feat/browser-security-hardening`  
 **Target:** Browser extension readiness prior to integrating Member 2's `lib/privacy/**` and `shared/contracts.ts`.
@@ -20,7 +20,7 @@ Because branded Google Chrome `156` ignores CLI `--load-extension` flags, verify
 1. Run `pnpm build`.
 2. Open `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `.output/chrome-mv3`.
 3. Open `demo/privacy-test-page.html` (via a local static server such as `http://127.0.0.1:4173/demo/privacy-test-page.html` so `activeTab` works without `file://` opt-in).
-4. Click the **PrivyAgent** toolbar icon to open the side panel and grant `activeTab`.
+4. Click the **AgentKavach** toolbar icon to open the side panel and grant `activeTab`.
 5. Click **Scan Page** and confirm:
    - Header transitions `Idle → Scanning → Extracted → Sanitising → Engine Pending`.
    - Local extraction summary displays non-zero `Interactive`, `Headings`, and `Excluded fields` counts (including `password`, `hidden`, `file`, and `cc-number`).

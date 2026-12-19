@@ -9,15 +9,11 @@ const CATEGORY_LABELS: Record<string, string> = {
   phone: 'Phone numbers',
   financial: 'Financial identifiers',
   sensitive_field: 'Sensitive form fields',
-  other: 'Other sensitive items',
+  other: 'Other identifiers',
 };
 
 function formatCategory(detection: PrivacyDetection): string {
-  return (
-    detection.label ||
-    CATEGORY_LABELS[detection.category] ||
-    detection.category
-  );
+  return detection.label || CATEGORY_LABELS[detection.category] || detection.category;
 }
 
 export function DetectionResults({ privacyResult }: DetectionResultsProps) {
@@ -26,48 +22,70 @@ export function DetectionResults({ privacyResult }: DetectionResultsProps) {
       ? privacyResult.detections
       : null;
 
+  const total = detections
+    ? detections.reduce((sum, item) => sum + item.count, 0)
+    : null;
+
   return (
-    <section className="pa-card">
-      <div className="pa-section-head">
-        <h2>Detection Results</h2>
-        {detections && (
-          <span className="pa-muted-mono">
-            {detections.reduce((sum, item) => sum + item.count, 0)} total
-          </span>
+    <section className="ak-surface" aria-label="Detected items">
+      <div className="ak-list-row" style={{ borderBottom: '1px solid var(--border)' }}>
+        <h2 className="ak-section-title">Detected items</h2>
+        {total !== null && (
+          <span className="ak-meta">{total} total</span>
         )}
       </div>
 
       {!privacyResult && (
-        <p className="pa-empty">
-          Scan a page to run local privacy detection. No counts are shown before scanning.
-        </p>
+        <div className="ak-pad">
+          <p className="ak-muted">
+            Scan the active page to inspect which sensitive categories are detected and redacted locally.
+          </p>
+        </div>
       )}
 
       {privacyResult?.status === 'integration_pending' && (
-        <p className="pa-empty">
-          Unavailable while <code>lib/privacy/**</code> is pending integration. No detection counts are fabricated.
-        </p>
+        <div className="ak-pad">
+          <p className="ak-muted">
+            Privacy engine is not connected. No counts are shown.
+          </p>
+        </div>
       )}
 
       {detections && detections.length === 0 && (
-        <p className="pa-empty">
-          The privacy engine reported 0 sensitive detections for this scan.
-        </p>
+        <div className="ak-pad">
+          <p className="ak-muted">
+            No supported sensitive patterns were reported in this scan.
+          </p>
+        </div>
       )}
 
       {detections && detections.length > 0 && (
-        <ul className="pa-detection-list">
-          {detections.map((item) => (
-            <li key={`${item.category}-${item.placeholderPrefix ?? ''}`} className="pa-detection-item">
-              <div>
-                <span className="pa-detection-name">{formatCategory(item)}</span>
-                {item.placeholderPrefix && (
-                  <span className="pa-muted-mono">[{item.placeholderPrefix}_*]</span>
-                )}
-              </div>
-              <span className="pa-count-chip">{item.count}</span>
-            </li>
-          ))}
+        <ul className="ak-row-list">
+          {detections.map((item) => {
+            const isSensitive = item.category === 'sensitive_field';
+            return (
+              <li
+                key={`${item.category}-${item.placeholderPrefix ?? ''}`}
+                className="ak-detection-row"
+              >
+                <div className="ak-detection-left">
+                  <span
+                    className={`ak-cat-dot ${isSensitive ? 'ak-cat-dot-sensitive' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="ak-detection-name">{formatCategory(item)}</span>
+                </div>
+                <div className="ak-detection-right">
+                  {item.placeholderPrefix && (
+                    <span className="ak-token-tag">
+                      [{item.placeholderPrefix}_*]
+                    </span>
+                  )}
+                  <span className="ak-count">{item.count}</span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
