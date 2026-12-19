@@ -3,9 +3,11 @@ import type { SanitizedObservation } from '../../shared/contracts';
 import { createAgentServer } from '../../server/index';
 import { handleAgentRequest } from '../../server/routes/agent';
 import {
+  AiProviderError,
   createEnvAiProvider,
   type AiProvider,
 } from '../../server/services/ai-provider';
+import { AgentActionSchema } from '../../server/schemas/agent-schema';
 
 const validObservation: SanitizedObservation = {
   observationId: 'obs_api_01',
@@ -142,7 +144,63 @@ describe('AI backend (/api/agent)', () => {
     expect(jsRes.status).toBe(502);
   });
 
-  it('accepts a valid sanitised request over HTTP and validates CORS', async () => {
+  it('maps provider AbortController timeouts to 504 and never leaks API keys', async () => {
+    const secretKey = 'AIzaSyntheticSecretKeyValue999';
+    const slowFetch = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const abortErr = new Error('The operation was aborted.');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+      });
+
+    const provider = createEnvAiProvider(
+      {
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: secretKey,
+        AI_TIMEOUT_MS: '100',
+      },
+      slowFetch as unknown as typeof fetch,
+    );
+
+    const res = await handleAgentRequest(
+      { task: 'Summarize', observation: validObservation },
+      provider,
+    );
+    expect(res.status).toBe(504);
+    expect(JSON.stringify(res.body)).not.toContain(secretKey);
+    expect(String(res.body.error)).toMatch(/timed out/i);
+
+    await expect(
+      provider.generateResponse('Summarize', validObservation, 'req_t'),
+    ).rejects.toBeInstanceOf(AiProviderError);
+  });
+
+  it('rejects unsafe navigation URLs in backend AgentActionSchema', () => {
+    expect(
+      AgentActionSchema.safeParse({ type: 'navigate', url: 'https://example.com/ok' }).success,
+    ).toBe(true);
+    expect(
+      AgentActionSchema.safeParse({ type: 'navigate', url: 'javascript:alert(1)' }).success,
+    ).toBe(false);
+    expect(
+      AgentActionSchema.safeParse({ type: 'navigate', url: 'https://user:pass@example.com' })
+        .success,
+    ).toBe(false);
+    expect(
+      AgentActionSchema.safeParse({ type: 'navigate', url: 'https://example.com/\r\ninject' })
+        .success,
+    ).toBe(false);
+    expect(
+      AgentActionSchema.safeParse({
+        type: 'navigate',
+        url: `https://example.com/${'x'.repeat(2100)}`,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a valid sanitised request over HTTP and enforces strict extension-ID CORS', async () => {
     const provider = makeFakeProvider(async (_task, obs, requestId) => ({
       message: `Summary for ${obs.title}: ready.`,
       proposedAction: { type: 'click', elementId: 'element_01' },
@@ -151,9 +209,11 @@ describe('AI backend (/api/agent)', () => {
       requestId,
     }));
 
+    const allowedExtId = 'abcdefghijklmnopabcdefghijklmnop';
     const server = createAgentServer({
       aiProvider: provider,
-      allowedOrigins: ['chrome-extension://abcdefghijklmnop'],
+      allowedExtensionIds: [allowedExtId],
+      allowLocalhostOrigins: false,
     });
 
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -167,11 +227,12 @@ describe('AI backend (/api/agent)', () => {
       expect(healthBody.status).toBe('ok');
       expect(healthBody.aiConfigured).toBe(true);
 
+      const allowedOrigin = `chrome-extension://${allowedExtId}`;
       const agentRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: 'chrome-extension://abcdefghijklmnop',
+          Origin: allowedOrigin,
         },
         body: JSON.stringify({
           task: 'Summarize and suggest next action',
@@ -179,12 +240,24 @@ describe('AI backend (/api/agent)', () => {
         }),
       });
       expect(agentRes.status).toBe(200);
-      expect(agentRes.headers.get('access-control-allow-origin')).toBe(
-        'chrome-extension://abcdefghijklmnop',
-      );
+      expect(agentRes.headers.get('access-control-allow-origin')).toBe(allowedOrigin);
       const body = (await agentRes.json()) as { message: string; proposedAction?: { type: string } };
       expect(body.message).toContain('Dashboard');
       expect(body.proposedAction?.type).toBe('click');
+
+      // Unlisted chrome-extension:// ID MUST be rejected (no wildcard extension CORS).
+      const unlistedExtRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'chrome-extension://pppppppppppppppppppppppppppppppp',
+        },
+        body: JSON.stringify({
+          task: 'Summarize',
+          observation: validObservation,
+        }),
+      });
+      expect(unlistedExtRes.status).toBe(403);
 
       const blockedOriginRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
         method: 'POST',

@@ -13,7 +13,11 @@ import { detectPiiInText, PII_TYPE_META } from './detect-pii';
  *   or canary value match blocks transmission.
  * - Never includes raw sensitive values in rejection reasons or logs.
  * - Rejects RawObservation payloads and unredacted screenshots.
+ * - Local canary registry is strictly in-memory only (never serialized,
+ *   transmitted, logged, or persisted).
  */
+
+export const MAX_URL_LENGTH = 2_048;
 
 export interface PrivacyGuardResult {
   allowed: boolean;
@@ -34,6 +38,65 @@ export interface VerifyOptions {
    * observation immediately after sanitisation before a user task exists).
    */
   skipTaskCheck?: boolean;
+}
+
+/**
+ * Typed, local-only canary registration contract for Member 1's browser layer.
+ * Registered values remain strictly in memory for the current document lifecycle
+ * and are checked automatically by `sendSanitizedToAgent()` before egress.
+ */
+export interface CanaryRegistration {
+  documentId: string;
+  values: readonly string[];
+}
+
+const documentCanaryStore = new Map<string, Set<string>>();
+
+/**
+ * Registers sensitive canary values locally in memory for a document ID.
+ * Values are NEVER serialized, transmitted, logged, or persisted.
+ */
+export function registerCanaryValues(registration: CanaryRegistration): void {
+  const docId = registration.documentId?.trim();
+  if (!docId || !Array.isArray(registration.values)) return;
+
+  let bucket = documentCanaryStore.get(docId);
+  if (!bucket) {
+    bucket = new Set<string>();
+    documentCanaryStore.set(docId, bucket);
+  }
+
+  for (const raw of registration.values) {
+    if (typeof raw !== 'string') continue;
+    const normalized = raw.trim();
+    if (normalized.length >= 4) {
+      bucket.add(normalized);
+    }
+  }
+}
+
+/**
+ * Returns locally registered canary values for a document ID (in-memory only).
+ */
+export function getCanaryValuesForDocument(documentId: string): readonly string[] {
+  const bucket = documentCanaryStore.get(documentId.trim());
+  if (!bucket) return [];
+  return Array.from(bucket);
+}
+
+/**
+ * Removes locally registered canary values for a specific document ID.
+ * Call when a tab closes or a fresh scan invalidates the previous document.
+ */
+export function clearCanaryValues(documentId: string): void {
+  documentCanaryStore.delete(documentId.trim());
+}
+
+/**
+ * Clears all locally registered canary values from memory.
+ */
+export function clearAllCanaryValues(): void {
+  documentCanaryStore.clear();
 }
 
 const FORBIDDEN_OBSERVATION_KEYS = new Set([
@@ -65,10 +128,38 @@ const SENSITIVE_TASK_KEYWORD_PATTERN =
 
 const PLACEHOLDER_ONLY_PATTERN = /^\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+\]$/;
 
-const UNSAFE_URL_SCHEME_PATTERN = /^(?:javascript|vbscript|data):/i;
+const UNSAFE_URL_SCHEME_PATTERN = /^(?:javascript|vbscript|data|blob|file):/i;
+
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 const SENSITIVE_QUERY_PARAM_PATTERN =
   /^(?:password|passwd|pwd|pass|secret|token|access_token|refresh_token|id_token|auth|api_?key|apikey|key|session|session_?id|sid|csrf|xsrf|otp|pin|cvv|cvc|csc|card|cc|email|e[-_]?mail|phone|mobile|tel|contact|pan|aadhaa?r|uid|upi|vpa|ifsc|account|acct|ssn|sig|signature|code|user|username)$/i;
+
+/**
+ * Validates that a navigation URL is strictly `http:` or `https:`, has no
+ * embedded credentials, no control characters, and is at most 2,048 chars.
+ */
+export function isValidNavigationUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH) return false;
+  if (CONTROL_CHAR_PATTERN.test(trimmed)) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  return true;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -214,15 +305,26 @@ function collectUrlIssues(rawUrl: string): string[] {
   const trimmed = rawUrl.trim();
   if (!trimmed) return issues;
 
+  if (trimmed.length > MAX_URL_LENGTH) {
+    issues.push('url_too_long');
+    return issues;
+  }
+
+  if (CONTROL_CHAR_PATTERN.test(trimmed)) {
+    issues.push('unsafe_url_control_chars');
+    return issues;
+  }
+
   if (UNSAFE_URL_SCHEME_PATTERN.test(trimmed)) {
     issues.push('unsafe_url_scheme');
     return issues;
   }
 
   try {
-    const parsed = trimmed.startsWith('http://') || trimmed.startsWith('https://')
-      ? new URL(trimmed)
-      : new URL(trimmed, 'https://relative.invalid');
+    const parsed =
+      trimmed.startsWith('http://') || trimmed.startsWith('https://')
+        ? new URL(trimmed)
+        : new URL(trimmed, 'https://relative.invalid');
     if (parsed.username || parsed.password) {
       issues.push('url_credentials');
     }
@@ -334,6 +436,8 @@ export function verifyTaskText(task: string): PrivacyGuardResult {
 
 /**
  * Verifies a `SanitizedObservation` (and optional `task`) before outbound egress.
+ * Automatically checks any locally registered canary values for `observation.documentId`
+ * in addition to any explicitly supplied `options.knownRawValues`.
  * Also reused on the AI backend for defense-in-depth validation.
  */
 export function verifyOutgoingPayload(
@@ -341,101 +445,118 @@ export function verifyOutgoingPayload(
   task?: string,
   options?: VerifyOptions,
 ): PrivacyGuardResult {
-  const structure = validateSanitizedObservationStructure(observationCandidate);
-  if (!structure.valid) {
+  try {
+    const structure = validateSanitizedObservationStructure(observationCandidate);
+    if (!structure.valid) {
+      return {
+        allowed: false,
+        reason: structure.reason,
+        blockedCategories: ['malformed_payload'],
+        detections: [],
+      };
+    }
+
+    const observation = structure.observation;
+    const blockedCategories = new Set<string>();
+    const detections: PrivacyDetection[] = [];
+
+    // 1. Validate user task text when present.
+    if (!options?.skipTaskCheck && task !== undefined) {
+      const taskCheck = verifyTaskText(task);
+      if (!taskCheck.allowed) {
+        return taskCheck;
+      }
+    }
+
+    // 2. Ensure sensitive fields never carry unredacted values.
+    for (const el of observation.elements) {
+      if (el.isSensitiveField || (el.type ?? '').toLowerCase() === 'password') {
+        if (el.sanitizedValue && !PLACEHOLDER_ONLY_PATTERN.test(el.sanitizedValue)) {
+          blockedCategories.add('sensitive_field');
+          detections.push({
+            category: 'sensitive_field',
+            count: 1,
+            placeholderPrefix: 'REDACTED',
+            label: 'Unredacted Sensitive Field Value',
+          });
+        }
+      }
+    }
+
+    // 3. Validate top-level URL and element hrefs.
+    const urlIssues = new Set<string>(collectUrlIssues(observation.url));
+    for (const el of observation.elements) {
+      if (el.href) {
+        for (const issue of collectUrlIssues(el.href)) {
+          urlIssues.add(issue);
+        }
+      }
+    }
+    for (const issue of urlIssues) {
+      blockedCategories.add(issue);
+    }
+
+    // 4. Scan all string fields for residual PII (including percent-decoded URLs).
+    const strings = collectAllObservationStrings(observation);
+    const decodedStrings: string[] = [];
+    for (const value of strings) {
+      decodedStrings.push(value);
+      if (value.includes('%')) {
+        try {
+          const decoded = decodeURIComponent(value);
+          if (decoded !== value) decodedStrings.push(decoded);
+        } catch {
+          // Ignore malformed percent-encoding.
+        }
+      }
+    }
+
+    const textScan = scanTextAccumulator(decodedStrings);
+    for (const cat of textScan.blockedCategories) {
+      blockedCategories.add(cat);
+    }
+    detections.push(...textScan.detections);
+
+    // 5. Check serialized JSON payload against explicit AND locally registered canary values.
+    const mergedCanaries = new Set<string>(getCanaryValuesForDocument(observation.documentId));
+    if (options?.knownRawValues) {
+      for (const rawValue of options.knownRawValues) {
+        if (typeof rawValue === 'string' && rawValue.trim().length >= 4) {
+          mergedCanaries.add(rawValue.trim());
+        }
+      }
+    }
+
+    if (mergedCanaries.size > 0) {
+      const serialized = JSON.stringify(observation).toLowerCase();
+      for (const rawValue of mergedCanaries) {
+        const normalized = rawValue.toLowerCase();
+        if (serialized.includes(normalized)) {
+          blockedCategories.add('canary_leak');
+        }
+      }
+    }
+
+    if (blockedCategories.size > 0) {
+      return {
+        allowed: false,
+        reason: 'Sanitisation could not be verified',
+        blockedCategories: Array.from(blockedCategories),
+        detections,
+      };
+    }
+
     return {
-      allowed: false,
-      reason: structure.reason,
-      blockedCategories: ['malformed_payload'],
+      allowed: true,
+      blockedCategories: [],
       detections: [],
     };
-  }
-
-  const observation = structure.observation;
-  const blockedCategories = new Set<string>();
-  const detections: PrivacyDetection[] = [];
-
-  // 1. Validate user task text when present.
-  if (!options?.skipTaskCheck && task !== undefined) {
-    const taskCheck = verifyTaskText(task);
-    if (!taskCheck.allowed) {
-      return taskCheck;
-    }
-  }
-
-  // 2. Ensure sensitive fields never carry unredacted values.
-  for (const el of observation.elements) {
-    if (el.isSensitiveField || (el.type ?? '').toLowerCase() === 'password') {
-      if (el.sanitizedValue && !PLACEHOLDER_ONLY_PATTERN.test(el.sanitizedValue)) {
-        blockedCategories.add('sensitive_field');
-        detections.push({
-          category: 'sensitive_field',
-          count: 1,
-          placeholderPrefix: 'REDACTED',
-          label: 'Unredacted Sensitive Field Value',
-        });
-      }
-    }
-  }
-
-  // 3. Validate top-level URL and element hrefs.
-  const urlIssues = new Set<string>(collectUrlIssues(observation.url));
-  for (const el of observation.elements) {
-    if (el.href) {
-      for (const issue of collectUrlIssues(el.href)) {
-        urlIssues.add(issue);
-      }
-    }
-  }
-  for (const issue of urlIssues) {
-    blockedCategories.add(issue);
-  }
-
-  // 4. Scan all string fields for residual PII.
-  const strings = collectAllObservationStrings(observation);
-  // Decode URLs where possible so percent-encoded PII cannot bypass scanning.
-  const decodedStrings: string[] = [];
-  for (const value of strings) {
-    decodedStrings.push(value);
-    if (value.includes('%')) {
-      try {
-        const decoded = decodeURIComponent(value);
-        if (decoded !== value) decodedStrings.push(decoded);
-      } catch {
-        // Ignore malformed percent-encoding.
-      }
-    }
-  }
-
-  const textScan = scanTextAccumulator(decodedStrings);
-  for (const cat of textScan.blockedCategories) {
-    blockedCategories.add(cat);
-  }
-  detections.push(...textScan.detections);
-
-  // 5. Check serialized JSON payload against known raw/canary values.
-  if (options?.knownRawValues && options.knownRawValues.length > 0) {
-    const serialized = JSON.stringify(observation).toLowerCase();
-    for (const rawValue of options.knownRawValues) {
-      const normalized = rawValue.trim().toLowerCase();
-      if (normalized.length >= 4 && serialized.includes(normalized)) {
-        blockedCategories.add('canary_leak');
-      }
-    }
-  }
-
-  if (blockedCategories.size > 0) {
+  } catch {
     return {
       allowed: false,
       reason: 'Sanitisation could not be verified',
-      blockedCategories: Array.from(blockedCategories),
-      detections,
+      blockedCategories: ['gateway_error'],
+      detections: [],
     };
   }
-
-  return {
-    allowed: true,
-    blockedCategories: [],
-    detections: [],
-  };
 }

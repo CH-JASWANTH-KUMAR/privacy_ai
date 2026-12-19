@@ -3,7 +3,11 @@ import type {
   AgentResponse,
   SanitizedObservation,
 } from '../../shared/contracts';
-import { verifyOutgoingPayload } from './privacy-guard';
+import {
+  getCanaryValuesForDocument,
+  isValidNavigationUrl,
+  verifyOutgoingPayload,
+} from './privacy-guard';
 
 /**
  * Single approved outbound egress client for PrivyAgent.
@@ -11,13 +15,14 @@ import { verifyOutgoingPayload } from './privacy-guard';
  * Security invariants:
  * - Every external AI request MUST pass through this module.
  * - Accepts `SanitizedObservation` only.
- * - Runs `verifyOutgoingPayload` BEFORE any network call is attempted.
+ * - Runs `verifyOutgoingPayload` (including locally registered canary values
+ *   for `observation.documentId`) BEFORE any network call is attempted.
  * - Never falls back to raw observations or bypasses verification errors.
  * - Validates backend `AgentResponse` strictly (only click | scroll | navigate).
  * - Browser-compatible: uses standard `fetch`, zero Node.js-only imports.
  */
 
-export const DEFAULT_AGENT_API_URL = 'http://localhost:8787/api/agent';
+export const DEFAULT_AGENT_API_URL = 'http://127.0.0.1:8787/api/agent';
 
 export class PrivacyGatewayError extends Error {
   readonly code: 'PRIVACY_BLOCKED' | 'BACKEND_ERROR' | 'INVALID_RESPONSE';
@@ -79,10 +84,7 @@ function isValidAgentAction(value: unknown): value is AgentAction {
     return obj.direction === 'up' || obj.direction === 'down';
   }
   if (obj.type === 'navigate') {
-    return (
-      typeof obj.url === 'string' &&
-      /^https?:\/\//i.test(obj.url.trim())
-    );
+    return typeof obj.url === 'string' && isValidNavigationUrl(obj.url);
   }
   return false;
 }
@@ -135,8 +137,16 @@ export async function sendSanitizedToAgent(
   observation: SanitizedObservation,
   knownRawValues?: readonly string[],
 ): Promise<AgentResponse> {
+  const registeredCanaries =
+    observation && typeof observation === 'object' && typeof observation.documentId === 'string'
+      ? getCanaryValuesForDocument(observation.documentId)
+      : [];
+  const mergedCanaries = knownRawValues
+    ? [...registeredCanaries, ...knownRawValues]
+    : registeredCanaries;
+
   const verification = verifyOutgoingPayload(observation, task, {
-    knownRawValues,
+    knownRawValues: mergedCanaries,
   });
 
   if (!verification.allowed) {

@@ -111,8 +111,9 @@ export async function handleAgentRequest(
     }
 
     if (err instanceof AiProviderError) {
+      const status = err.code === 'PROVIDER_TIMEOUT' ? 504 : 502;
       return {
-        status: 502,
+        status,
         body: {
           error: err.message,
           requestId,

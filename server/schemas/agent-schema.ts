@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidNavigationUrl } from '../../lib/privacy/privacy-guard';
 
 /**
  * Strict Zod schemas for the PrivyAgent AI backend (`POST /api/agent`).
@@ -89,8 +90,9 @@ export const AgentActionSchema = z.discriminatedUnion('type', [
       url: z
         .string()
         .trim()
-        .refine((val) => /^https?:\/\//i.test(val), {
-          message: 'Navigate URL must use http:// or https://.',
+        .refine((val) => isValidNavigationUrl(val), {
+          message:
+            'Navigate URL must be http(s), contain no credentials or control characters, and be at most 2048 characters.',
         }),
     })
     .strict(),

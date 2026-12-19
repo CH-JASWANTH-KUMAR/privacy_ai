@@ -4,40 +4,79 @@ import { handleAgentRequest } from './routes/agent';
 import { createEnvAiProvider, type AiProvider } from './services/ai-provider';
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
+const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_PORT = 8787;
 
+/**
+ * NOTE ON CORS:
+ * CORS is strictly a browser-side origin policy. It is NOT authentication and
+ * does NOT protect this local server against arbitrary local processes.
+ */
 export interface ServerOptions {
   port?: number;
   host?: string;
+  /** Exact allowed origins (e.g. "chrome-extension://<id>" or "http://127.0.0.1:5173"). */
   allowedOrigins?: string[];
+  /** Explicit Chrome extension IDs (32-char a-p IDs or dev IDs). Never wildcarded. */
+  allowedExtensionIds?: string[];
+  /** Whether to permit http://localhost and http://127.0.0.1 dev origins. Defaults to true unless ALLOW_LOCALHOST_CORS=false. */
+  allowLocalhostOrigins?: boolean;
   aiProvider?: AiProvider;
 }
 
-function getAllowedOrigins(envOrigins?: string[]): string[] {
-  if (envOrigins) return envOrigins;
-  const raw = process.env.ALLOWED_ORIGINS?.trim();
+function parseCsvEnv(raw: string | undefined): string[] {
   if (!raw) return [];
   return raw
     .split(',')
-    .map((origin) => origin.trim())
+    .map((item) => item.trim())
     .filter(Boolean);
 }
 
-function isOriginAllowed(origin: string | undefined, explicitOrigins: string[]): boolean {
-  if (!origin) return true; // Non-browser clients (curl, server tests) omit Origin.
-  if (origin.startsWith('chrome-extension://')) return true;
-  if (explicitOrigins.includes(origin)) return true;
+function buildAllowedOriginSet(options: ServerOptions): Set<string> {
+  const allowed = new Set<string>();
 
-  // Permit localhost / loopback dev origins when no strict override forbids them.
-  try {
-    const parsed = new URL(origin);
-    if (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
-    ) {
-      return true;
+  const explicitOrigins = options.allowedOrigins ?? parseCsvEnv(process.env.ALLOWED_ORIGINS);
+  for (const origin of explicitOrigins) {
+    allowed.add(origin);
+  }
+
+  const extensionIds =
+    options.allowedExtensionIds ?? parseCsvEnv(process.env.ALLOWED_EXTENSION_IDS);
+  for (const id of extensionIds) {
+    const normalized = id.replace(/^chrome-extension:\/\//i, '').replace(/\/+$/, '');
+    if (/^[a-p]{32}$/i.test(normalized) || /^[a-z0-9_-]{8,64}$/i.test(normalized)) {
+      allowed.add(`chrome-extension://${normalized}`);
     }
-  } catch {
+  }
+
+  return allowed;
+}
+
+function isOriginAllowed(
+  origin: string | undefined,
+  allowedOrigins: Set<string>,
+  allowLocalhostOrigins: boolean,
+): boolean {
+  if (!origin) return true; // Non-browser clients (curl, server tests) omit Origin.
+  if (allowedOrigins.has(origin)) return true;
+
+  // Reject unconfigured chrome-extension:// origins explicitly (no wildcarding).
+  if (origin.startsWith('chrome-extension://')) {
     return false;
+  }
+
+  if (allowLocalhostOrigins) {
+    try {
+      const parsed = new URL(origin);
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
   }
 
   return false;
@@ -46,10 +85,11 @@ function isOriginAllowed(origin: string | undefined, explicitOrigins: string[]):
 function applyCorsHeaders(
   req: IncomingMessage,
   res: ServerResponse,
-  explicitOrigins: string[],
+  allowedOrigins: Set<string>,
+  allowLocalhostOrigins: boolean,
 ): boolean {
   const origin = req.headers.origin;
-  if (!isOriginAllowed(origin, explicitOrigins)) {
+  if (!isOriginAllowed(origin, allowedOrigins, allowLocalhostOrigins)) {
     return false;
   }
   if (origin) {
@@ -103,11 +143,13 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export function createAgentServer(options: ServerOptions = {}): Server {
-  const explicitOrigins = getAllowedOrigins(options.allowedOrigins);
+  const allowedOrigins = buildAllowedOriginSet(options);
+  const allowLocalhostOrigins =
+    options.allowLocalhostOrigins ?? process.env.ALLOW_LOCALHOST_CORS !== 'false';
   const aiProvider = options.aiProvider ?? createEnvAiProvider();
 
   return createServer(async (req, res) => {
-    const corsOk = applyCorsHeaders(req, res, explicitOrigins);
+    const corsOk = applyCorsHeaders(req, res, allowedOrigins, allowLocalhostOrigins);
     if (!corsOk) {
       sendJson(res, 403, { error: 'Origin not allowed by CORS policy.' });
       return;
@@ -160,8 +202,8 @@ const isMainModule =
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMainModule) {
-  const port = Number(process.env.PORT ?? 8787);
-  const host = process.env.HOST ?? '127.0.0.1';
+  const port = Number(process.env.PORT ?? DEFAULT_PORT);
+  const host = process.env.HOST ?? DEFAULT_HOST;
   const server = createAgentServer({ port, host });
   server.listen(port, host, () => {
     console.log(`PrivyAgent AI backend listening on http://${host}:${port}`);

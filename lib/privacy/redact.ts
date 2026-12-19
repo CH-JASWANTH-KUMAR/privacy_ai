@@ -141,9 +141,9 @@ export class RedactionSession {
       return { url: rawUrl, redacted: false };
     }
 
-    // Reject javascript: / data: / vbscript: pseudo-URLs explicitly.
+    // Reject unsafe non-web URL schemes explicitly.
     const trimmed = rawUrl.trim();
-    if (/^(?:javascript|vbscript|data):/i.test(trimmed)) {
+    if (/^(?:javascript|vbscript|data|blob|file):/i.test(trimmed)) {
       return { url: '[REDACTED_URL]', redacted: true };
     }
 

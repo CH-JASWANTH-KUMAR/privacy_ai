@@ -5,12 +5,16 @@ import { AgentResponseSchema } from '../schemas/agent-schema';
  * Configurable server-side AI provider for PrivyAgent.
  *
  * Security invariants:
- * - API keys live strictly in server environment variables.
+ * - API keys live strictly in server environment variables and are never
+ *   logged, serialized, or included in error messages.
  * - If no API key is configured, throws `AiConfigurationError` (HTTP 503).
  *   Never fabricates a fake AI response.
+ * - Enforces an `AbortController` timeout on every provider request.
  * - Only receives `SanitizedObservation` and validated `task`.
  * - Forces structured JSON responses and validates strictly with `AgentResponseSchema`.
  */
+
+export const DEFAULT_AI_TIMEOUT_MS = 20_000;
 
 export class AiConfigurationError extends Error {
   constructor(message: string) {
@@ -20,9 +24,12 @@ export class AiConfigurationError extends Error {
 }
 
 export class AiProviderError extends Error {
-  readonly code: 'PROVIDER_ERROR' | 'INVALID_MODEL_OUTPUT';
+  readonly code: 'PROVIDER_ERROR' | 'PROVIDER_TIMEOUT' | 'INVALID_MODEL_OUTPUT';
 
-  constructor(code: 'PROVIDER_ERROR' | 'INVALID_MODEL_OUTPUT', message: string) {
+  constructor(
+    code: 'PROVIDER_ERROR' | 'PROVIDER_TIMEOUT' | 'INVALID_MODEL_OUTPUT',
+    message: string,
+  ) {
     super(message);
     this.name = 'AiProviderError';
     this.code = code;
@@ -45,6 +52,7 @@ export interface AiProviderEnv {
   OPENAI_API_KEY?: string;
   AI_MODEL?: string;
   AI_BASE_URL?: string;
+  AI_TIMEOUT_MS?: string;
 }
 
 const SYSTEM_PROMPT = [
@@ -62,9 +70,18 @@ const SYSTEM_PROMPT = [
   '- Supported action types ONLY: "click", "scroll", "navigate".',
   '- Never return JavaScript, HTML, or executable code.',
   '- For "click", only use an elementId present in the provided observation elements where disabled is false.',
-  '- For "navigate", only use an http:// or https:// URL.',
+  '- For "navigate", only use an http:// or https:// URL without credentials or control characters (max 2048 chars).',
   '- If no browser action is needed, omit "proposedAction".',
 ].join('\n');
+
+function resolveTimeoutMs(raw?: string): number {
+  if (!raw) return DEFAULT_AI_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 100 || parsed > 120_000) {
+    return DEFAULT_AI_TIMEOUT_MS;
+  }
+  return Math.round(parsed);
+}
 
 function buildUserPrompt(task: string, observation: SanitizedObservation): string {
   const compactElements = observation.elements.slice(0, 120).map((el) => ({
@@ -128,6 +145,36 @@ function validateModelJson(
   };
 }
 
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetchImpl(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new AiProviderError(
+        'PROVIDER_TIMEOUT',
+        'AI provider request timed out.',
+      );
+    }
+    throw new AiProviderError(
+      'PROVIDER_ERROR',
+      'Unable to reach the configured AI provider.',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createEnvAiProvider(
   env: AiProviderEnv = process.env,
   fetchImpl: typeof fetch = globalThis.fetch,
@@ -135,6 +182,7 @@ export function createEnvAiProvider(
   const explicitProvider = env.AI_PROVIDER?.trim().toLowerCase();
   const geminiKey = env.GEMINI_API_KEY?.trim();
   const openaiKey = env.OPENAI_API_KEY?.trim();
+  const timeoutMs = resolveTimeoutMs(env.AI_TIMEOUT_MS);
 
   const providerName =
     explicitProvider || (geminiKey ? 'gemini' : openaiKey ? 'openai' : 'unconfigured');
@@ -146,25 +194,30 @@ export function createEnvAiProvider(
       modelLabel: model,
       async generateResponse(task, observation, requestId) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const response = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: SYSTEM_PROMPT }],
-            },
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: buildUserPrompt(task, observation) }],
+        const response = await fetchWithTimeout(
+          fetchImpl,
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: SYSTEM_PROMPT }],
               },
-            ],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.2,
-            },
-          }),
-        });
+              contents: [
+                {
+                  role: 'user',
+                  parts: [{ text: buildUserPrompt(task, observation) }],
+                },
+              ],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.2,
+              },
+            }),
+          },
+          timeoutMs,
+        );
 
         if (!response.ok) {
           throw new AiProviderError(
@@ -200,22 +253,27 @@ export function createEnvAiProvider(
       modelLabel: model,
       async generateResponse(task, observation, requestId) {
         const endpoint = `${baseUrl}/chat/completions`;
-        const response = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openaiKey}`,
+        const response = await fetchWithTimeout(
+          fetchImpl,
+          endpoint,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${openaiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.2,
+              response_format: { type: 'json_object' },
+              messages: [
+                { role: 'system', content: SYSTEM_PROMPT },
+                { role: 'user', content: buildUserPrompt(task, observation) },
+              ],
+            }),
           },
-          body: JSON.stringify({
-            model,
-            temperature: 0.2,
-            response_format: { type: 'json_object' },
-            messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
-              { role: 'user', content: buildUserPrompt(task, observation) },
-            ],
-          }),
-        });
+          timeoutMs,
+        );
 
         if (!response.ok) {
           throw new AiProviderError(
