@@ -389,12 +389,13 @@ textarea {
 
 /* Main scroll containers */
 .ak-main {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px;
+  overscroll-behavior: contain;
+  padding: 12px 12px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -407,18 +408,20 @@ textarea {
 }
 
 .ak-chat-scroll {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 12px;
   display: flex;
   flex-direction: column;
 }
 
-/* Surface cards (used in Overview, Activity, Settings) */
+/* Surface cards (used in Overview, Audit, Activity, Settings) */
 .ak-surface {
+  flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
@@ -461,6 +464,7 @@ textarea {
 /* Welcome state with restrained aurora wash */
 .ak-welcome {
   position: relative;
+  flex-shrink: 0;
   margin: auto 0;
   padding: 20px 8px 16px;
   border-radius: var(--r-card);
@@ -604,6 +608,7 @@ textarea {
 
 /* Chat messages */
 .ak-thread {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
