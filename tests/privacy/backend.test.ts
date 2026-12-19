@@ -210,10 +210,12 @@ describe('AI backend (/api/agent)', () => {
     }));
 
     const allowedExtId = 'abcdefghijklmnopabcdefghijklmnop';
+    const testAuthToken = 'synthetic-pairing-token-for-unit-test-only';
     const server = createAgentServer({
       aiProvider: provider,
       allowedExtensionIds: [allowedExtId],
       allowLocalhostOrigins: false,
+      authToken: testAuthToken,
     });
 
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -223,16 +225,49 @@ describe('AI backend (/api/agent)', () => {
     try {
       const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
       expect(healthRes.status).toBe(200);
-      const healthBody = (await healthRes.json()) as { status: string; aiConfigured: boolean };
+      const healthText = await healthRes.text();
+      expect(healthText).not.toContain(testAuthToken);
+      const healthBody = JSON.parse(healthText) as {
+        status: string;
+        aiConfigured: boolean;
+        authConfigured: boolean;
+      };
       expect(healthBody.status).toBe('ok');
       expect(healthBody.aiConfigured).toBe(true);
+      expect(healthBody.authConfigured).toBe(true);
 
       const allowedOrigin = `chrome-extension://${allowedExtId}`;
+
+      // Missing Bearer token MUST return 401.
+      const unauthRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: allowedOrigin,
+        },
+        body: JSON.stringify({
+          task: 'Summarize',
+          observation: validObservation,
+        }),
+      });
+      expect(unauthRes.status).toBe(401);
+
+      // Non-POST method MUST return 405.
+      const getAgentRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
+        method: 'GET',
+        headers: {
+          Origin: allowedOrigin,
+          Authorization: `Bearer ${testAuthToken}`,
+        },
+      });
+      expect(getAgentRes.status).toBe(405);
+
       const agentRes = await fetch(`http://127.0.0.1:${port}/api/agent`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Origin: allowedOrigin,
+          Authorization: `Bearer ${testAuthToken}`,
         },
         body: JSON.stringify({
           task: 'Summarize and suggest next action',
@@ -251,6 +286,7 @@ describe('AI backend (/api/agent)', () => {
         headers: {
           'Content-Type': 'application/json',
           Origin: 'chrome-extension://pppppppppppppppppppppppppppppppp',
+          Authorization: `Bearer ${testAuthToken}`,
         },
         body: JSON.stringify({
           task: 'Summarize',
