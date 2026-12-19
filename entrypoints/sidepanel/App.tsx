@@ -18,7 +18,11 @@ import type {
   PrivacyResult,
   WorkflowState,
 } from '../../lib/browser/contracts';
-import { sendBackgroundMessage, toSafeErrorMessage } from '../../lib/browser/messaging';
+import {
+  redactSensitiveMetadata,
+  sendBackgroundMessage,
+  toSafeErrorMessage,
+} from '../../lib/browser/messaging';
 import {
   getPrivacyEngineStatus,
   sanitizePageObservation,
@@ -46,13 +50,15 @@ function createLogEntry(
   type: ActivityEventType,
   summary: string,
   detail?: string,
+  code?: string,
 ): ActivityLogEntry {
   return {
     id: `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
     timestamp: new Date().toISOString(),
     type,
+    code,
     summary,
-    detail,
+    detail: detail ? redactSensitiveMetadata(detail) : undefined,
   };
 }
 
@@ -77,8 +83,10 @@ export default function App() {
   const engineStatus = getPrivacyEngineStatus();
 
   const appendLog = useCallback(
-    (type: ActivityEventType, summary: string, detail?: string) => {
-      setActivityLog((prev) => [createLogEntry(type, summary, detail), ...prev].slice(0, 40));
+    (type: ActivityEventType, summary: string, detail?: string, code?: string) => {
+      setActivityLog((prev) =>
+        [createLogEntry(type, summary, detail, code), ...prev].slice(0, 40),
+      );
     },
     [],
   );
@@ -138,9 +146,10 @@ export default function App() {
         const message = response.ok
           ? 'Unexpected scan response from extension background.'
           : response.error;
+        const code = response.ok ? 'EXTRACTION_FAILED' : response.code;
         setScanError(message);
         setWorkflowState('error');
-        appendLog('scan_failed', 'Page scan failed.', message);
+        appendLog('scan_failed', 'Page scan failed.', message, code);
         return;
       }
 
@@ -183,6 +192,7 @@ export default function App() {
           'privacy_pending',
           'Privacy engine integration pending.',
           'Raw observation kept in memory only and discarded.',
+          'INTEGRATION_PENDING',
         );
       } else if (result.status === 'blocked') {
         setWorkflowState('blocked');
@@ -192,6 +202,7 @@ export default function App() {
           result.blockedCategories.length > 0
             ? `Categories: ${result.blockedCategories.join(', ')}`
             : result.reason,
+          'PRIVACY_BLOCKED',
         );
       } else {
         setWorkflowState(result.gatewayVerified ? 'sanitised' : 'blocked');
@@ -326,6 +337,7 @@ export default function App() {
             'action_blocked',
             response.result.summary,
             response.result.error,
+            response.result.code ?? 'ACTION_BLOCKED',
           );
           setPendingAction((prev) =>
             prev

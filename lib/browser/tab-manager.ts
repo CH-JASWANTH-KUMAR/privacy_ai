@@ -1,8 +1,12 @@
 import type { ActiveTabInfo } from './contracts';
 import {
   isPermissionError,
+  isTabClosedError,
+  MESSAGING_TIMEOUTS,
+  MessagingTimeoutError,
   sendContentMessage,
   toSafeErrorMessage,
+  withTimeout,
 } from './messaging';
 
 const RESTRICTED_PROTOCOLS = new Set([
@@ -109,24 +113,49 @@ export async function getActiveTabInfo(): Promise<ActiveTabInfo | null> {
 export async function ensureContentScriptInjected(tabId: number): Promise<{
   ok: boolean;
   error?: string;
-  code?: 'PERMISSION_REQUIRED' | 'INJECTION_FAILED';
+  code?: 'PERMISSION_REQUIRED' | 'TAB_CLOSED' | 'TIMEOUT' | 'INJECTION_FAILED';
 }> {
   try {
-    const ping = await sendContentMessage(tabId, { type: 'PING' });
+    const ping = await sendContentMessage(
+      tabId,
+      { type: 'PING' },
+      MESSAGING_TIMEOUTS.PING_MS,
+    );
     if (ping?.ok && ping.kind === 'PING') {
       return { ok: true };
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof MessagingTimeoutError) {
+      // Tab may be unresponsive; still attempt a single clean script injection below.
+    }
     // Content script not injected in this tab yet — proceed with runtime injection.
   }
 
   try {
-    await browser.scripting.executeScript({
-      target: { tabId },
-      files: ['/content-scripts/content.js'],
-    });
+    await withTimeout(
+      browser.scripting.executeScript({
+        target: { tabId },
+        files: ['/content-scripts/content.js'],
+      }),
+      MESSAGING_TIMEOUTS.SCAN_MS,
+      'Timed out while attaching the local page observer to the active tab.',
+    );
     return { ok: true };
   } catch (err) {
+    if (err instanceof MessagingTimeoutError) {
+      return {
+        ok: false,
+        code: 'TIMEOUT',
+        error: err.message,
+      };
+    }
+    if (isTabClosedError(err)) {
+      return {
+        ok: false,
+        code: 'TAB_CLOSED',
+        error: 'The active tab was closed or navigated away during scanning.',
+      };
+    }
     if (isPermissionError(err)) {
       return {
         ok: false,

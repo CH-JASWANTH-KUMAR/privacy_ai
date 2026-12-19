@@ -43,13 +43,26 @@ export interface UrlValidationResult {
 }
 
 export function validateNavigationUrl(rawUrl: string): UrlValidationResult {
-  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+  if (typeof rawUrl !== 'string') {
+    return { valid: false, reason: 'Navigation URL is missing.' };
+  }
+
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0) {
     return { valid: false, reason: 'Navigation URL is empty.' };
+  }
+
+  if (trimmed.length > 2048) {
+    return { valid: false, reason: 'Navigation URL exceeds maximum allowed length.' };
+  }
+
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return { valid: false, reason: 'Navigation URL contains invalid control characters.' };
   }
 
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(trimmed);
   } catch {
     return { valid: false, reason: 'Navigation URL is malformed.' };
   }

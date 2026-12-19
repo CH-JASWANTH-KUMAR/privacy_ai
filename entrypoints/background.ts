@@ -1,9 +1,10 @@
 import { validateActionShape, validateNavigationUrl } from '../lib/browser/action-validator';
-import type {
-  BackgroundRequest,
-  BackgroundResponse,
-} from '../lib/browser/messaging';
+import type { BackgroundResponse } from '../lib/browser/messaging';
 import {
+  isTabClosedError,
+  isValidBackgroundRequest,
+  MESSAGING_TIMEOUTS,
+  MessagingTimeoutError,
   sendContentMessage,
   toSafeErrorMessage,
 } from '../lib/browser/messaging';
@@ -25,13 +26,32 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener(
     (
       rawMessage: unknown,
-      _sender,
+      sender,
       sendResponse: (response: BackgroundResponse) => void,
     ) => {
-      const message = rawMessage as BackgroundRequest | undefined;
-      if (!message || typeof message !== 'object' || !('type' in message)) {
+      // Defense-in-depth: accept runtime messages only from this extension itself.
+      if (sender?.id && sender.id !== browser.runtime.id) {
+        sendResponse({
+          ok: false,
+          code: 'UNAUTHORIZED_SENDER',
+          error: 'Rejected runtime message from an unauthorized sender.',
+        });
         return false;
       }
+
+      if (!isValidBackgroundRequest(rawMessage)) {
+        if (!rawMessage || typeof rawMessage !== 'object' || !('type' in rawMessage)) {
+          return false;
+        }
+        sendResponse({
+          ok: false,
+          code: 'INVALID_MESSAGE',
+          error: 'Rejected invalid or malformed extension message payload.',
+        });
+        return false;
+      }
+
+      const message = rawMessage;
 
       void (async () => {
         try {
@@ -84,10 +104,14 @@ export default defineBackground(() => {
                 return;
               }
 
-              const response = await sendContentMessage(tab.tabId, {
-                type: 'EXTRACT_PAGE',
-                tabId: tab.tabId,
-              });
+              const response = await sendContentMessage(
+                tab.tabId,
+                {
+                  type: 'EXTRACT_PAGE',
+                  tabId: tab.tabId,
+                },
+                MESSAGING_TIMEOUTS.SCAN_MS,
+              );
 
               if (!response.ok || response.kind !== 'EXTRACT_PAGE') {
                 sendResponse({
@@ -153,12 +177,16 @@ export default defineBackground(() => {
                 return;
               }
 
-              const targetResp = await sendContentMessage(message.tabId, {
-                type: 'VALIDATE_CLICK_TARGET',
-                elementId: message.action.elementId,
-                expectedDocumentId: message.expectedDocumentId,
-                expectedTabId: message.tabId,
-              });
+              const targetResp = await sendContentMessage(
+                message.tabId,
+                {
+                  type: 'VALIDATE_CLICK_TARGET',
+                  elementId: message.action.elementId,
+                  expectedDocumentId: message.expectedDocumentId,
+                  expectedTabId: message.tabId,
+                },
+                MESSAGING_TIMEOUTS.ACTION_MS,
+              );
 
               if (!targetResp.ok || targetResp.kind !== 'VALIDATE_CLICK_TARGET') {
                 sendResponse({
@@ -246,12 +274,16 @@ export default defineBackground(() => {
                 return;
               }
 
-              const execResp = await sendContentMessage(activeTab.tabId, {
-                type: 'EXECUTE_ACTION',
-                action: message.action,
-                expectedDocumentId: message.expectedDocumentId,
-                expectedTabId: activeTab.tabId,
-              });
+              const execResp = await sendContentMessage(
+                activeTab.tabId,
+                {
+                  type: 'EXECUTE_ACTION',
+                  action: message.action,
+                  expectedDocumentId: message.expectedDocumentId,
+                  expectedTabId: activeTab.tabId,
+                },
+                MESSAGING_TIMEOUTS.ACTION_MS,
+              );
 
               if (!execResp.ok || execResp.kind !== 'EXECUTE_ACTION') {
                 sendResponse({
@@ -292,6 +324,22 @@ export default defineBackground(() => {
               });
           }
         } catch (err) {
+          if (err instanceof MessagingTimeoutError) {
+            sendResponse({
+              ok: false,
+              code: 'TIMEOUT',
+              error: err.message,
+            });
+            return;
+          }
+          if (isTabClosedError(err)) {
+            sendResponse({
+              ok: false,
+              code: 'TAB_CLOSED',
+              error: 'The active tab was closed or replaced before the request completed.',
+            });
+            return;
+          }
           sendResponse({
             ok: false,
             code: 'CONTENT_UNREACHABLE',
