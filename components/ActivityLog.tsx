@@ -46,7 +46,12 @@ export function ActivityLog({ entries }: ActivityLogProps) {
               />
               <div className="pa-log-body">
                 <div className="pa-log-row">
-                  <span className="pa-log-summary">{entry.summary}</span>
+                  <span className="pa-log-summary">
+                    {entry.summary}
+                    {entry.code && (
+                      <span className="pa-muted-mono"> [{entry.code}]</span>
+                    )}
+                  </span>
                   <span className="pa-muted-mono">
                     {new Date(entry.timestamp).toLocaleTimeString([], {
                       hour: '2-digit',

@@ -5,11 +5,11 @@ import {
   getCurrentDocumentId,
   invalidateElementRegistry,
 } from '../lib/browser/extract';
-import type {
-  ContentScriptRequest,
-  ContentScriptResponse,
+import type { ContentScriptResponse } from '../lib/browser/messaging';
+import {
+  isValidContentRequest,
+  toSafeErrorMessage,
 } from '../lib/browser/messaging';
-import { toSafeErrorMessage } from '../lib/browser/messaging';
 
 declare global {
   interface Window {
@@ -36,13 +36,31 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(
       (
         rawMessage: unknown,
-        _sender,
+        sender,
         sendResponse: (response: ContentScriptResponse) => void,
       ) => {
-        const message = rawMessage as ContentScriptRequest | undefined;
-        if (!message || typeof message !== 'object' || !('type' in message)) {
+        if (sender?.id && sender.id !== browser.runtime.id) {
+          sendResponse({
+            ok: false,
+            code: 'UNAUTHORIZED_SENDER',
+            error: 'Rejected content-script message from an unauthorized sender.',
+          });
           return false;
         }
+
+        if (!isValidContentRequest(rawMessage)) {
+          if (!rawMessage || typeof rawMessage !== 'object' || !('type' in rawMessage)) {
+            return false;
+          }
+          sendResponse({
+            ok: false,
+            code: 'INVALID_MESSAGE',
+            error: 'Rejected invalid content-script message payload.',
+          });
+          return false;
+        }
+
+        const message = rawMessage;
 
         if (message.type === 'PING') {
           sendResponse({

@@ -262,6 +262,7 @@ export interface ActivityLogEntry {
   id: string;
   timestamp: string;
   type: ActivityEventType;
+  code?: string;
   summary: string;
   detail?: string;
 }
