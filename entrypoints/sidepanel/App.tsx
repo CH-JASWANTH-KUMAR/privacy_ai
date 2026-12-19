@@ -273,6 +273,7 @@ export default function App() {
           });
 
           if (validationResp.ok && validationResp.kind === 'VALIDATE_ACTION_ON_TAB') {
+            setWorkflowState(validationResp.valid ? 'action_proposed' : 'blocked');
             setPendingAction({
               action: response.proposedAction,
               explanation: response.actionExplanation,
@@ -287,8 +288,14 @@ export default function App() {
                 ? `Proposed ${response.proposedAction.type} action awaiting approval.`
                 : `Proposed ${response.proposedAction.type} action blocked by safety validator.`,
               validationResp.rejectionReason,
+              validationResp.valid
+                ? 'ACTION_PROPOSED'
+                : validationResp.snapshot?.isHighImpact
+                  ? 'HIGH_IMPACT_BLOCKED'
+                  : 'ACTION_BLOCKED',
             );
           } else {
+            setWorkflowState('error');
             setPendingAction({
               action: response.proposedAction,
               explanation: response.actionExplanation,
