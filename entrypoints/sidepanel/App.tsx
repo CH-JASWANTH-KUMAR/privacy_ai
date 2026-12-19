@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionApproval } from '../../components/ActionApproval';
 import { ActivityLog } from '../../components/ActivityLog';
-import { AgentChat } from '../../components/AgentChat';
-import { AppHeader } from '../../components/AppHeader';
+import { AgentChat, type ChatMessage } from '../../components/AgentChat';
+import { AppHeader, type ActiveView } from '../../components/AppHeader';
 import { DetectionResults } from '../../components/DetectionResults';
 import { PrivacyStatus } from '../../components/PrivacyStatus';
 import { SanitizedPreview } from '../../components/SanitizedPreview';
 import { ScanButton } from '../../components/ScanButton';
+import { SettingsView } from '../../components/SettingsView';
 import type {
   ActiveTabInfo,
   ActivityEventType,
   ActivityLogEntry,
   AgentAction,
-  AgentResponse,
   ElementValidationSnapshot,
   ExtractionStats,
   PrivacyResult,
@@ -69,6 +69,7 @@ function createLogEntry(
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [activeTab, setActiveTab] = useState<ActiveTabInfo | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -78,7 +79,7 @@ export default function App() {
 
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
-  const [agentResponse, setAgentResponse] = useState<AgentResponse | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [pendingAction, setPendingAction] = useState<PendingActionState | null>(null);
   const [executingAction, setExecutingAction] = useState(false);
@@ -142,6 +143,7 @@ export default function App() {
         clearActiveCanary();
         setScanMeta(null);
         setPrivacyResult(null);
+        setMessages([]);
         setPendingAction(null);
         setWorkflowState('idle');
       }
@@ -154,6 +156,7 @@ export default function App() {
         clearActiveCanary();
         setScanMeta(null);
         setPrivacyResult(null);
+        setMessages([]);
         setPendingAction(null);
         setWorkflowState('idle');
       }
@@ -177,8 +180,8 @@ export default function App() {
       setBackendPaired(hasEgressAuthToken());
       appendLog(
         'privacy_sanitized',
-        'Local backend pairing token set in memory.',
-        'Token is never persisted, logged, or displayed.',
+        'Backend pairing token saved in memory',
+        'Token is masked and never stored persistently.',
         'BACKEND_PAIRED',
       );
     },
@@ -190,7 +193,7 @@ export default function App() {
     setBackendPaired(false);
     appendLog(
       'privacy_pending',
-      'Local backend pairing token cleared from memory.',
+      'Backend pairing token removed from memory',
       undefined,
       'BACKEND_UNPAIRED',
     );
@@ -202,12 +205,12 @@ export default function App() {
     setScanning(true);
     setScanError(null);
     setPrivacyResult(null);
-    setAgentResponse(null);
+    setMessages([]);
     setAgentError(null);
     setPendingAction(null);
     setWorkflowState('scanning');
 
-    appendLog('scan_started', 'Local page scan initiated.');
+    appendLog('scan_started', 'Local page scan started');
 
     try {
       const response = await sendBackgroundMessage({ type: 'SCAN_ACTIVE_TAB' });
@@ -219,7 +222,7 @@ export default function App() {
         const code = response.ok ? 'EXTRACTION_FAILED' : response.code;
         setScanError(message);
         setWorkflowState('error');
-        appendLog('scan_failed', 'Page scan failed.', message, code);
+        appendLog('scan_failed', 'Page scan failed', message, code);
         return;
       }
 
@@ -239,14 +242,14 @@ export default function App() {
 
       appendLog(
         'scan_completed',
-        'Local DOM extraction completed.',
-        `${observation.stats.interactiveCount} interactive elements, ${observation.stats.excludedSensitiveFieldCount} sensitive fields excluded.`,
+        'Local DOM extraction completed',
+        `${observation.stats.interactiveCount} elements, ${observation.stats.excludedSensitiveFieldCount} sensitive fields excluded.`,
       );
 
       if (observation.truncated) {
         appendLog(
           'scan_truncated',
-          'Observation was truncated at safety limits.',
+          'Observation truncated at safety limits',
           observation.truncationReasons.join(' '),
         );
       }
@@ -263,7 +266,6 @@ export default function App() {
           url: tab.url,
         };
       } else {
-        // Blocked or pending observations must not keep stale canary values around.
         clearCanaryValues(observation.documentId);
       }
 
@@ -271,15 +273,15 @@ export default function App() {
         setWorkflowState('integration_pending');
         appendLog(
           'privacy_pending',
-          'Privacy engine integration pending.',
-          'Raw observation kept in memory only and discarded.',
+          'Privacy engine not connected',
+          'Raw observation stayed in memory and was discarded.',
           'INTEGRATION_PENDING',
         );
       } else if (result.status === 'blocked') {
         setWorkflowState('blocked');
         appendLog(
           'privacy_blocked',
-          'Privacy gateway blocked outbound request.',
+          'Privacy check blocked outbound request',
           result.blockedCategories.length > 0
             ? `Categories: ${result.blockedCategories.join(', ')}`
             : result.reason,
@@ -295,39 +297,46 @@ export default function App() {
           const categories = result.detections.map((d) => `${d.category}: ${d.count}`);
           appendLog(
             'detections_found',
-            'Sensitive categories detected locally.',
+            'Sensitive categories redacted locally',
             categories.join(', '),
           );
         }
         appendLog(
           result.gatewayVerified ? 'privacy_sanitized' : 'privacy_blocked',
           result.gatewayVerified
-            ? 'Local sanitisation and gateway verification passed.'
-            : 'Sanitisation returned without gateway verification.',
+            ? 'Privacy verification passed'
+            : 'Verification incomplete',
         );
       }
     } catch (err) {
       const safeErr = toSafeErrorMessage(err, 'Unable to scan the active webpage.');
       setScanError(safeErr);
       setWorkflowState('error');
-      appendLog('scan_failed', 'Page scan encountered an error.', safeErr);
+      appendLog('scan_failed', 'Page scan encountered an error', safeErr);
     } finally {
       setScanning(false);
     }
   }, [appendLog, clearActiveCanary]);
 
-  const isAgentEnabled =
+  const hasVerifiedScan =
     engineStatus.mode === 'connected' &&
     privacyResult?.status === 'sanitized' &&
     privacyResult.gatewayVerified === true;
 
+  const isAgentEnabled = hasVerifiedScan;
+
   const agentDisabledReason = isAgentEnabled
     ? null
     : engineStatus.mode === 'pending'
-      ? 'Locked until the privacy engine (lib/privacy/**) is integrated and verifies sanitisation.'
+      ? 'Privacy engine is not connected yet.'
       : privacyResult?.status === 'blocked'
-        ? 'Locked because the privacy gateway blocked this page observation.'
-        : 'Scan the current page and complete privacy sanitisation to unlock AI tasks.';
+        ? 'Privacy check blocked this page observation.'
+        : 'Scan the current page on Overview and complete privacy verification to unlock.';
+
+  const detectionTotal =
+    privacyResult && privacyResult.status !== 'integration_pending'
+      ? privacyResult.detections.reduce((sum, item) => sum + item.count, 0)
+      : null;
 
   const handleSubmitTask = useCallback(
     async (task: string) => {
@@ -337,12 +346,26 @@ export default function App() {
       setPendingAction(null);
       setWorkflowState('ai_processing');
 
-      appendLog('agent_request_sent', 'Sanitised request sent to AI integration.');
+      const userMsg: ChatMessage = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        text: task,
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+      appendLog('agent_request_sent', 'Sanitised request sent to backend');
 
       try {
         const response = await sendSanitizedTask(task, privacyResult);
-        setAgentResponse(response);
-        appendLog('agent_response_received', 'AI response received.');
+        const assistantMsg: ChatMessage = {
+          id: `a_${Date.now()}`,
+          role: 'assistant',
+          text: response.message,
+          timestamp: new Date().toISOString(),
+          modelLabel: response.modelLabel,
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
+        appendLog('agent_response_received', 'AI response received');
 
         if (response.proposedAction) {
           setWorkflowState('action_proposed');
@@ -366,8 +389,8 @@ export default function App() {
             appendLog(
               validationResp.valid ? 'action_proposed' : 'action_blocked',
               validationResp.valid
-                ? `Proposed ${response.proposedAction.type} action awaiting approval.`
-                : `Proposed ${response.proposedAction.type} action blocked by safety validator.`,
+                ? `Proposed ${response.proposedAction.type} action awaiting approval`
+                : `Proposed ${response.proposedAction.type} action blocked`,
               validationResp.rejectionReason,
               validationResp.valid
                 ? 'ACTION_PROPOSED'
@@ -393,7 +416,7 @@ export default function App() {
         const safeErr = toSafeErrorMessage(err, 'AI request failed.');
         setAgentError(safeErr);
         setWorkflowState('error');
-        appendLog('agent_error', 'AI request failed.', safeErr);
+        appendLog('agent_error', 'AI request failed', safeErr);
       } finally {
         setAgentLoading(false);
       }
@@ -404,7 +427,7 @@ export default function App() {
   const handleApproveAction = useCallback(async () => {
     if (!pendingAction || !scanMeta) return;
     setExecutingAction(true);
-    appendLog('action_approved', `User approved ${pendingAction.action.type} action.`);
+    appendLog('action_approved', `Approved ${pendingAction.action.type} action`);
 
     try {
       const response = await sendBackgroundMessage({
@@ -440,7 +463,7 @@ export default function App() {
       } else {
         const errText = response.ok ? 'Unexpected action response.' : response.error;
         setWorkflowState('error');
-        appendLog('action_blocked', 'Action execution failed.', errText);
+        appendLog('action_blocked', 'Action execution failed', errText);
         setPendingAction((prev) =>
           prev ? { ...prev, validationError: errText } : null,
         );
@@ -448,7 +471,7 @@ export default function App() {
     } catch (err) {
       const safeErr = toSafeErrorMessage(err, 'Action execution failed.');
       setWorkflowState('error');
-      appendLog('action_blocked', 'Action execution failed.', safeErr);
+      appendLog('action_blocked', 'Action execution failed', safeErr);
       setPendingAction((prev) =>
         prev ? { ...prev, validationError: safeErr } : null,
       );
@@ -459,71 +482,97 @@ export default function App() {
 
   const handleRejectAction = useCallback(() => {
     if (!pendingAction) return;
-    appendLog('action_rejected', `User rejected ${pendingAction.action.type} action.`);
+    appendLog('action_rejected', `Dismissed ${pendingAction.action.type} action`);
     setPendingAction(null);
     setWorkflowState(isAgentEnabled ? 'sanitised' : 'idle');
   }, [appendLog, isAgentEnabled, pendingAction]);
 
   return (
-    <main className="pa-shell">
+    <div className="ak-shell">
       <AppHeader
-        activeTab={activeTab}
+        activeView={activeView}
         workflowState={workflowState}
+        hasPendingAction={pendingAction !== null}
+        onSelectView={setActiveView}
       />
 
-      <ScanButton
-        scanning={scanning}
-        disabled={activeTab?.restricted === true}
-        error={
-          scanError ??
-          (activeTab?.restricted
-            ? activeTab.restrictionReason ?? 'This page cannot be scanned.'
-            : null)
-        }
-        lastScanAt={scanMeta?.capturedAt ?? null}
-        truncated={scanMeta?.truncated ?? false}
-        truncationReasons={scanMeta?.truncationReasons ?? []}
-        stats={scanMeta?.stats ?? null}
-        onScan={() => void handleScan()}
-      />
+      {activeView === 'overview' && (
+        <main className="ak-main">
+          <ScanButton
+            activeTab={activeTab}
+            scanning={scanning}
+            disabled={activeTab?.restricted === true}
+            error={
+              scanError ??
+              (activeTab?.restricted
+                ? activeTab.restrictionReason ?? 'This page cannot be scanned.'
+                : null)
+            }
+            lastScanAt={scanMeta?.capturedAt ?? null}
+            truncated={scanMeta?.truncated ?? false}
+            truncationReasons={scanMeta?.truncationReasons ?? []}
+            stats={scanMeta?.stats ?? null}
+            detectionTotal={detectionTotal}
+            onScan={() => void handleScan()}
+          />
 
-      <PrivacyStatus
-        engineMode={engineStatus.mode}
-        engineMessage={engineStatus.statusMessage}
-        privacyResult={privacyResult}
-        workflowState={workflowState}
-        visualBoundary={VISUAL_PERCEPTION_BOUNDARY}
-        backendPaired={backendPaired}
-        onSavePairingToken={handleSavePairingToken}
-        onClearPairingToken={handleClearPairingToken}
-      />
+          <PrivacyStatus
+            engineMode={engineStatus.mode}
+            privacyResult={privacyResult}
+            workflowState={workflowState}
+            hasScan={scanMeta !== null}
+            backendPaired={backendPaired}
+            onOpenSettings={() => setActiveView('settings')}
+          />
 
-      <DetectionResults privacyResult={privacyResult} />
+          <DetectionResults privacyResult={privacyResult} />
 
-      <SanitizedPreview privacyResult={privacyResult} />
+          <SanitizedPreview privacyResult={privacyResult} />
+        </main>
+      )}
 
-      <AgentChat
-        enabled={isAgentEnabled}
-        disabledReason={agentDisabledReason}
-        loading={agentLoading}
-        error={agentError}
-        response={agentResponse}
-        onSubmitTask={(task) => void handleSubmitTask(task)}
-      />
-
-      {pendingAction && (
-        <ActionApproval
-          action={pendingAction.action}
-          explanation={pendingAction.explanation}
-          validation={pendingAction.validation}
-          validationError={pendingAction.validationError}
-          executing={executingAction}
-          onApprove={() => void handleApproveAction()}
-          onReject={handleRejectAction}
+      {activeView === 'agent' && (
+        <AgentChat
+          enabled={isAgentEnabled}
+          backendPaired={backendPaired}
+          hasVerifiedScan={hasVerifiedScan}
+          disabledReason={agentDisabledReason}
+          loading={agentLoading}
+          error={agentError}
+          messages={messages}
+          approvalSlot={
+            pendingAction ? (
+              <ActionApproval
+                action={pendingAction.action}
+                explanation={pendingAction.explanation}
+                validation={pendingAction.validation}
+                validationError={pendingAction.validationError}
+                executing={executingAction}
+                onApprove={() => void handleApproveAction()}
+                onReject={handleRejectAction}
+              />
+            ) : undefined
+          }
+          onSubmitTask={(task) => void handleSubmitTask(task)}
+          onGoToOverview={() => setActiveView('overview')}
+          onOpenSettings={() => setActiveView('settings')}
         />
       )}
 
-      <ActivityLog entries={activityLog} />
-    </main>
+      {activeView === 'activity' && (
+        <main className="ak-main">
+          <ActivityLog entries={activityLog} />
+        </main>
+      )}
+
+      {activeView === 'settings' && (
+        <SettingsView
+          backendPaired={backendPaired}
+          visualBoundary={VISUAL_PERCEPTION_BOUNDARY}
+          onSavePairingToken={handleSavePairingToken}
+          onClearPairingToken={handleClearPairingToken}
+        />
+      )}
+    </div>
   );
 }

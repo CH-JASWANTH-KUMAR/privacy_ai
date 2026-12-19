@@ -1,3 +1,4 @@
+import { AlertCircle, ShieldAlert } from 'lucide-react';
 import type {
   AgentAction,
   ElementValidationSnapshot,
@@ -18,7 +19,7 @@ function describeActionTarget(
   validation: ElementValidationSnapshot | null,
 ): string {
   if (action.type === 'scroll') {
-    return `Scroll viewport ${action.direction} (bounded 480px)`;
+    return `Scroll ${action.direction} (480px)`;
   }
   if (action.type === 'navigate') {
     return action.url;
@@ -26,8 +27,8 @@ function describeActionTarget(
   if (validation) {
     const name = validation.label ?? validation.text;
     return name
-      ? `${action.elementId} — <${validation.tag}> "${name}"`
-      : `${action.elementId} — <${validation.tag}>`;
+      ? `${name} (${validation.tag})`
+      : `${action.elementId} (${validation.tag})`;
   }
   return action.elementId;
 }
@@ -45,22 +46,31 @@ export function ActionApproval({
   const targetText = describeActionTarget(action, validation);
 
   return (
-    <section className="pa-card pa-card-highlight" aria-label="Proposed browser action">
-      <div className="pa-section-head">
-        <h2>Action Approval Required</h2>
-        <span className={`pa-pill ${isBlocked ? 'pa-pill-blocked' : 'pa-pill-pending'}`}>
+    <section
+      className={`ak-approval ${isBlocked ? 'ak-approval-blocked' : ''}`}
+      aria-label="Proposed browser action"
+    >
+      <div className="ak-section-head">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+          <ShieldAlert
+            size={16}
+            strokeWidth={1.5}
+            color={isBlocked ? 'var(--danger)' : 'var(--accent)'}
+            aria-hidden="true"
+          />
+          <h3 className="ak-section-title">
+            {isBlocked ? 'Action blocked' : 'Approve action'}
+          </h3>
+        </span>
+        <span className={`ak-status-pill ${isBlocked ? 'ak-tone-danger' : 'ak-tone-accent'}`}>
           {action.type}
         </span>
       </div>
 
-      <dl className="pa-action-details">
-        <div>
-          <dt>Type</dt>
-          <dd className="pa-mono">{action.type}</dd>
-        </div>
+      <dl className="ak-approval-dl">
         <div>
           <dt>{action.type === 'navigate' ? 'Destination' : 'Target'}</dt>
-          <dd className="pa-mono">{targetText}</dd>
+          <dd style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{targetText}</dd>
         </div>
         {explanation && (
           <div>
@@ -71,27 +81,30 @@ export function ActionApproval({
       </dl>
 
       {isBlocked && (
-        <div className="pa-alert pa-alert-error" role="alert">
-          {validationError ?? validation?.rejectionReason ?? 'Action blocked by local safety validator.'}
+        <div className="ak-banner ak-banner-error" role="alert">
+          <AlertCircle size={15} strokeWidth={1.5} />
+          <span>
+            {validationError ?? validation?.rejectionReason ?? 'Blocked by local safety validation.'}
+          </span>
         </div>
       )}
 
-      <div className="pa-btn-row">
+      <div className="ak-approval-actions">
         <button
           type="button"
-          className="pa-btn pa-btn-secondary"
+          className="ak-btn ak-btn-secondary"
           onClick={onReject}
           disabled={executing}
         >
-          Reject
+          {isBlocked ? 'Dismiss' : 'Reject'}
         </button>
         <button
           type="button"
-          className="pa-btn pa-btn-primary"
+          className="ak-btn ak-btn-ink"
           onClick={onApprove}
           disabled={executing || isBlocked}
         >
-          {executing ? 'Executing…' : 'Approve & Execute'}
+          {executing ? 'Executing…' : 'Approve & execute'}
         </button>
       </div>
     </section>
