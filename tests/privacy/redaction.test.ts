@@ -161,4 +161,37 @@ describe('sanitizeObservation (synthetic data only)', () => {
       expect(result.blockedCategories.length).toBeGreaterThan(0);
     }
   });
+
+  it('redacts labelled credentials with stable [SECRET_N] placeholders and preserves labels', async () => {
+    const raw = makeBaseObservation({
+      visibleText:
+        'Password for all users: secret_sauce\nRepeat:\nPassword for all users:\nsecret_sauce\nAPI Key: sk_test_123456\nAccess Token = abc123xyz',
+    });
+
+    const result = await sanitizeObservation(raw);
+    expect(result.status).toBe('sanitized');
+    if (result.status !== 'sanitized') return;
+
+    const text = result.observation.sanitizedText;
+    expect(text).toContain('Password for all users: [SECRET_1]');
+    expect(text).toContain('Password for all users:\n[SECRET_1]');
+    expect(text).toContain('API Key: [SECRET_2]');
+    expect(text).toContain('Access Token = [SECRET_3]');
+
+    const serialized = JSON.stringify(result.observation);
+    expect(serialized).not.toContain('secret_sauce');
+    expect(serialized).not.toContain('sk_test_123456');
+    expect(serialized).not.toContain('abc123xyz');
+
+    // Detection metadata reports safe count & prefix without leaking raw secret.
+    const detectionsJson = JSON.stringify(result.detections);
+    expect(detectionsJson).toContain('"placeholderPrefix":"SECRET"');
+    expect(detectionsJson).not.toContain('secret_sauce');
+    expect(detectionsJson).not.toContain('sk_test_123456');
+    expect(detectionsJson).not.toContain('abc123xyz');
+
+    // Password input value stays excluded.
+    expect(result.observation.elements[1]?.sanitizedValue).toBeUndefined();
+    expect(result.observation.elements[1]?.redacted).toBe(true);
+  });
 });

@@ -36,6 +36,9 @@ function normalizeForPlaceholderKey(type: DetailedPiiType, rawValue: string): st
     case 'pan':
     case 'ifsc':
       return `${type}:${rawValue.trim().toLowerCase()}`;
+    case 'secret':
+      // Preserve case for credentials so distinct secrets get distinct placeholders.
+      return `${type}:${rawValue.trim()}`;
     case 'credit_card':
     case 'aadhaar':
       return `${type}:${rawValue.replace(/\D/g, '')}`;
@@ -239,7 +242,7 @@ export class RedactionSession {
     // Restore clean bracket characters in placeholders (URL encoding turns `[` into `%5B`).
     const finalUrl = parsed
       .toString()
-      .replace(/%5B((?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+)%5D/g, '[$1]');
+      .replace(/%5B((?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+)%5D/g, '[$1]');
 
     return { url: finalUrl, redacted };
   }

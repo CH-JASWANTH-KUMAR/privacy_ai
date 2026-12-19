@@ -153,4 +153,54 @@ describe('detect-pii (synthetic data only)', () => {
     expect(safeSearchField.isSensitive).toBe(false);
     expect(safeSearchField.excludeValue).toBe(false);
   });
+
+  it('detects SauceDemo default password disclosure and labelled credentials (same-line & next-line)', () => {
+    const sauceSameLine = detectPiiInText('Password for all users: secret_sauce');
+    expect(sauceSameLine).toHaveLength(1);
+    expect(sauceSameLine[0]?.type).toBe('secret');
+    expect(sauceSameLine[0]?.placeholderPrefix).toBe('SECRET');
+    expect(sauceSameLine[0]?.value).toBe('secret_sauce');
+
+    const sauceNextLine = detectPiiInText('Password for all users:\nsecret_sauce');
+    expect(sauceNextLine).toHaveLength(1);
+    expect(sauceNextLine[0]?.type).toBe('secret');
+    expect(sauceNextLine[0]?.value).toBe('secret_sauce');
+
+    const cases = [
+      { input: 'API Key: sk_test_123456', expected: 'sk_test_123456' },
+      { input: 'Access Token = abc123xyz', expected: 'abc123xyz' },
+      { input: 'Client Secret: cs_demo_998877', expected: 'cs_demo_998877' },
+      { input: 'Refresh Token: rt_demo_112233', expected: 'rt_demo_112233' },
+      { input: 'Bearer Token: bt_demo_445566', expected: 'bt_demo_445566' },
+      { input: 'Secret Key: sk_live_demo_001', expected: 'sk_live_demo_001' },
+      { input: 'Private Key: pk_demo_778899', expected: 'pk_demo_778899' },
+      { input: 'Default Password: demo_pass_2026', expected: 'demo_pass_2026' },
+      { input: 'Passcode: 482910', expected: '482910' },
+    ];
+    for (const c of cases) {
+      const matches = detectPiiInText(c.input);
+      expect(matches.length, `expected secret match for "${c.input}"`).toBe(1);
+      expect(matches[0]?.type).toBe('secret');
+      expect(matches[0]?.value).toBe(c.expected);
+    }
+  });
+
+  it('avoids false positives on ordinary sentences containing secret/password/token words', () => {
+    const benignSentences = [
+      'Never share your password with anyone.',
+      'The secret recipe is locked in the kitchen drawer.',
+      'Use a token to authenticate requests to the gateway.',
+      'API key rotation happens automatically every quarter.',
+      'Password: required',
+      'Secret Key: hidden',
+      'Access Token: omitted',
+      'Password for all users: [SECRET_1]',
+    ];
+    for (const sentence of benignSentences) {
+      expect(
+        detectPiiInText(sentence),
+        `unexpected match for "${sentence}"`,
+      ).toHaveLength(0);
+    }
+  });
 });

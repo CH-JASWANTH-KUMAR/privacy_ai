@@ -20,7 +20,8 @@ export type DetailedPiiType =
   | 'aadhaar'
   | 'credit_card'
   | 'upi'
-  | 'ifsc';
+  | 'ifsc'
+  | 'secret';
 
 export interface PiiTypeMeta {
   type: DetailedPiiType;
@@ -37,6 +38,13 @@ export const PII_TYPE_META: Record<DetailedPiiType, PiiTypeMeta> = {
     placeholderPrefix: 'CARD',
     label: 'Card Number',
     priority: 100,
+  },
+  secret: {
+    type: 'secret',
+    category: 'sensitive_field',
+    placeholderPrefix: 'SECRET',
+    label: 'Credential / Secret',
+    priority: 95,
   },
   aadhaar: {
     type: 'aadhaar',
@@ -187,7 +195,98 @@ const AADHAAR_CONTEXT_PATTERN = /\b(aadhaa?r|uidai|uid)\b/i;
 const UPI_CONTEXT_PATTERN = /\b(upi|vpa|bhim|gpay|phonepe|paytm)\b/i;
 const IFSC_CONTEXT_PATTERN = /\b(ifsc|branch\s+code|neft|rtgs|imps|bank)\b/i;
 
-const PLACEHOLDER_SPAN_PATTERN = /\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|REDACTED)_\d+\]/g;
+const PLACEHOLDER_SPAN_PATTERN = /\[(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+\]/g;
+
+const MAX_SECRET_VALUE_LENGTH = 128;
+const MIN_SECRET_VALUE_LENGTH = 4;
+
+/**
+ * Common non-secret words that often follow labels in documentation or forms
+ * (e.g. "Password: required", "API Key: none") and must not be redacted.
+ */
+const NON_SECRET_PLACEHOLDER_WORDS = new Set([
+  'none',
+  'null',
+  'undefined',
+  'true',
+  'false',
+  'required',
+  'optional',
+  'hidden',
+  'empty',
+  'unknown',
+  'omitted',
+  'redacted',
+  'example',
+  'placeholder',
+  'forgotten',
+  'reset',
+  'change',
+  'update',
+  'enter',
+  'your',
+  'here',
+  'masked',
+  'invalid',
+  'expired',
+  'missing',
+]);
+
+/**
+ * Detects high-confidence labelled credentials and secrets in visible text.
+ * Supports same-line (`Password for all users: secret_sauce`, `Access Token = abc123xyz`)
+ * and immediate-next-line (`Password for all users:\nsecret_sauce`) formats.
+ *
+ * Avoids ordinary sentences without an explicit `:` or `=` delimiter and caps
+ * captured token length so entire paragraphs are never consumed.
+ */
+function findLabelledSecretMatches(text: string): PiiMatch[] {
+  const matches: PiiMatch[] = [];
+  const pattern =
+    /\b(?:default\s+password|password|passcode|api[\s_-]?key|secret[\s_-]?key|client[\s_-]?secret|access[\s_-]?token|refresh[\s_-]?token|bearer[\s_-]?token|private[\s_-]?key)(?:[ \t]+(?:for|is|of|to|on|the|all|demo|test|default|admin|user|users|account|accounts|login|app|service|env|environment|client)){0,4}[ \t]*[:=](?:[ \t]*|[ \t]*\r?\n[ \t]*)([^\s,;'"<>\]\[)]+)/gi;
+
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const rawCandidate = match[1];
+    if (!rawCandidate) continue;
+
+    // Strip trailing sentence punctuation without losing inner chars like `_` or `-`.
+    const cleaned = rawCandidate.replace(/[.,;!?]+$/, '');
+    if (cleaned.length < MIN_SECRET_VALUE_LENGTH || cleaned.length > MAX_SECRET_VALUE_LENGTH) {
+      continue;
+    }
+
+    // Never re-redact already-redacted placeholder tokens.
+    if (/^\[?(?:EMAIL|PHONE|PAN|AADHAAR|CARD|UPI|IFSC|SECRET|REDACTED)_\d+\]?$/i.test(cleaned)) {
+      continue;
+    }
+
+    // Skip common English documentation words.
+    if (NON_SECRET_PLACEHOLDER_WORDS.has(cleaned.toLowerCase())) {
+      continue;
+    }
+
+    // Locate the exact start offset of the captured value inside the full match
+    // so only the credential value is replaced (preserving the descriptive label).
+    const valueOffsetInMatch = match[0].lastIndexOf(rawCandidate);
+    if (valueOffsetInMatch < 0) continue;
+
+    const start = match.index + valueOffsetInMatch;
+    const end = start + cleaned.length;
+    const meta = PII_TYPE_META.secret;
+
+    matches.push({
+      type: 'secret',
+      category: meta.category,
+      placeholderPrefix: meta.placeholderPrefix,
+      start,
+      end,
+      value: cleaned,
+    });
+  }
+
+  return matches;
+}
 
 /**
  * Computes Luhn checksum validity for a candidate payment card number.
@@ -582,6 +681,7 @@ export function detectPiiInText(text: string): PiiMatch[] {
   const placeholderRanges = getPlaceholderRanges(text);
   const rawMatches: PiiMatch[] = [
     ...findCreditCardMatches(text),
+    ...findLabelledSecretMatches(text),
     ...findAadhaarMatches(text),
     ...findIfscMatches(text),
     ...findPanMatches(text),
