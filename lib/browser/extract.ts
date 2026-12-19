@@ -12,6 +12,7 @@ import type {
  */
 export const EXTRACTION_LIMITS = {
   MAX_VISIBLE_TEXT_CHARS: 24_000,
+  MAX_DOM_NODES_VISITED: 15_000,
   MAX_HEADINGS: 60,
   MAX_INTERACTIVE_ELEMENTS: 200,
   MAX_ELEMENT_TEXT_CHARS: 240,
@@ -203,17 +204,32 @@ export function isElementVisible(el: Element): boolean {
   return true;
 }
 
-function hasHiddenAncestor(el: Element): boolean {
+function hasHiddenAncestor(
+  el: Element,
+  cache?: WeakMap<Element, boolean>,
+): boolean {
+  const visited: Element[] = [];
   let current: Element | null = el;
+  let result = false;
+
   while (current && current !== document.documentElement) {
+    if (cache?.has(current)) {
+      result = cache.get(current) === true;
+      break;
+    }
+    visited.push(current);
+
     if (EXCLUDED_CONTAINER_TAGS.has(current.tagName)) {
-      return true;
+      result = true;
+      break;
     }
     if (current instanceof HTMLElement && current.hidden) {
-      return true;
+      result = true;
+      break;
     }
     if (current.getAttribute('aria-hidden') === 'true') {
-      return true;
+      result = true;
+      break;
     }
     const style = window.getComputedStyle(current);
     if (
@@ -222,11 +238,18 @@ function hasHiddenAncestor(el: Element): boolean {
       style.visibility === 'collapse' ||
       parseFloat(style.opacity || '1') === 0
     ) {
-      return true;
+      result = true;
+      break;
     }
     current = current.parentElement;
   }
-  return false;
+
+  if (cache) {
+    for (const node of visited) {
+      cache.set(node, result);
+    }
+  }
+  return result;
 }
 
 function hasSensitiveAutocomplete(el: Element): boolean {
@@ -379,10 +402,12 @@ export function computeElementIdentity(el: Element): ElementIdentityFingerprint 
 
 function extractVisibleTextAndReasons(
   root: HTMLElement,
-): { text: string; truncated: boolean; excludedCount: number } {
+): { text: string; truncated: boolean; nodeLimitHit: boolean; excludedCount: number } {
   const chunks: string[] = [];
   let totalLength = 0;
+  let visitedNodes = 0;
   let truncated = false;
+  let nodeLimitHit = false;
   let excludedCount = 0;
 
   const stack: Node[] = [];
@@ -392,6 +417,13 @@ function extractVisibleTextAndReasons(
   }
 
   while (stack.length > 0) {
+    visitedNodes += 1;
+    if (visitedNodes > EXTRACTION_LIMITS.MAX_DOM_NODES_VISITED) {
+      truncated = true;
+      nodeLimitHit = true;
+      break;
+    }
+
     const current = stack.pop();
     if (!current) continue;
 
@@ -457,6 +489,7 @@ function extractVisibleTextAndReasons(
   return {
     text: chunks.join(' ').trim(),
     truncated,
+    nodeLimitHit,
     excludedCount,
   };
 }
@@ -513,12 +546,19 @@ export async function extractPageObservation(options?: {
   // 1. Structured visible text extraction
   const textResult = extractVisibleTextAndReasons(body);
   excludedElementCount += textResult.excludedCount;
-  if (textResult.truncated) {
+  if (textResult.nodeLimitHit) {
+    truncated = true;
+    truncationReasons.push(
+      `DOM traversal stopped at ${EXTRACTION_LIMITS.MAX_DOM_NODES_VISITED.toLocaleString()} nodes.`,
+    );
+  } else if (textResult.truncated) {
     truncated = true;
     truncationReasons.push(
       `Visible text truncated at ${EXTRACTION_LIMITS.MAX_VISIBLE_TEXT_CHARS.toLocaleString()} characters.`,
     );
   }
+
+  const hiddenAncestorCache = new WeakMap<Element, boolean>();
 
   // 2. Headings (main heading and section headings)
   const headings: PageHeading[] = [];
@@ -531,7 +571,7 @@ export async function extractPageObservation(options?: {
       );
       break;
     }
-    if (!isElementVisible(node) || hasHiddenAncestor(node)) {
+    if (!isElementVisible(node) || hasHiddenAncestor(node, hiddenAncestorCache)) {
       excludedElementCount += 1;
       continue;
     }
@@ -562,7 +602,7 @@ export async function extractPageObservation(options?: {
 
     const { sensitive, excludeValue } = isSensitiveFormField(el);
 
-    if (hasHiddenAncestor(el) || !isElementVisible(el)) {
+    if (hasHiddenAncestor(el, hiddenAncestorCache) || !isElementVisible(el)) {
       excludedElementCount += 1;
       continue;
     }
