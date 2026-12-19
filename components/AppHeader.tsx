@@ -1,33 +1,32 @@
-import type { ActiveTabInfo, PrivacyEngineMode, PrivacyResult } from '../lib/browser/contracts';
+import type { ActiveTabInfo, WorkflowState } from '../lib/browser/contracts';
 
 interface AppHeaderProps {
   activeTab: ActiveTabInfo | null;
-  engineMode: PrivacyEngineMode;
-  privacyResult: PrivacyResult | null;
+  workflowState: WorkflowState;
 }
 
-function getProtectionBadge(
-  engineMode: PrivacyEngineMode,
-  privacyResult: PrivacyResult | null,
-): { label: string; tone: 'verified' | 'pending' | 'blocked' | 'idle' } {
-  if (privacyResult?.status === 'blocked') {
-    return { label: 'Blocked', tone: 'blocked' };
-  }
-  if (privacyResult?.status === 'sanitized' && privacyResult.gatewayVerified) {
-    return { label: 'Sanitised', tone: 'verified' };
-  }
-  if (engineMode === 'pending' || privacyResult?.status === 'integration_pending') {
-    return { label: 'Engine Pending', tone: 'pending' };
-  }
-  return { label: 'Ready', tone: 'idle' };
-}
+const WORKFLOW_BADGES: Record<
+  WorkflowState,
+  { label: string; tone: 'verified' | 'pending' | 'blocked' | 'idle' }
+> = {
+  idle: { label: 'Idle', tone: 'idle' },
+  scanning: { label: 'Scanning', tone: 'pending' },
+  extraction_complete: { label: 'Extracted', tone: 'idle' },
+  integration_pending: { label: 'Engine Pending', tone: 'pending' },
+  sanitising: { label: 'Sanitising', tone: 'pending' },
+  sanitised: { label: 'Sanitised', tone: 'verified' },
+  blocked: { label: 'Blocked', tone: 'blocked' },
+  error: { label: 'Error', tone: 'blocked' },
+  ai_processing: { label: 'AI Processing', tone: 'pending' },
+  action_proposed: { label: 'Action Proposed', tone: 'pending' },
+  action_completed: { label: 'Action Completed', tone: 'verified' },
+};
 
 export function AppHeader({
   activeTab,
-  engineMode,
-  privacyResult,
+  workflowState,
 }: AppHeaderProps) {
-  const badge = getProtectionBadge(engineMode, privacyResult);
+  const badge = WORKFLOW_BADGES[workflowState];
   const pageLabel = activeTab
     ? activeTab.origin ?? (activeTab.restricted ? 'Restricted page' : activeTab.title)
     : 'No active tab';

@@ -16,6 +16,7 @@ import type {
   ElementValidationSnapshot,
   ExtractionStats,
   PrivacyResult,
+  WorkflowState,
 } from '../../lib/browser/contracts';
 import { sendBackgroundMessage, toSafeErrorMessage } from '../../lib/browser/messaging';
 import {
@@ -69,6 +70,7 @@ export default function App() {
 
   const [pendingAction, setPendingAction] = useState<PendingActionState | null>(null);
   const [executingAction, setExecutingAction] = useState(false);
+  const [workflowState, setWorkflowState] = useState<WorkflowState>('idle');
 
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
 
@@ -125,6 +127,7 @@ export default function App() {
     setAgentResponse(null);
     setAgentError(null);
     setPendingAction(null);
+    setWorkflowState('scanning');
 
     appendLog('scan_started', 'Local page scan initiated.');
 
@@ -136,12 +139,14 @@ export default function App() {
           ? 'Unexpected scan response from extension background.'
           : response.error;
         setScanError(message);
+        setWorkflowState('error');
         appendLog('scan_failed', 'Page scan failed.', message);
         return;
       }
 
       const { tab, observation } = response;
       setActiveTab(tab);
+      setWorkflowState('extraction_complete');
 
       // Retain ONLY safe numeric/structural metadata in React state — never RawObservation.
       setScanMeta({
@@ -168,16 +173,19 @@ export default function App() {
       }
 
       // Pass transient RawObservation directly into the privacy engine boundary.
+      setWorkflowState('sanitising');
       const result = await sanitizePageObservation(observation);
       setPrivacyResult(result);
 
       if (result.status === 'integration_pending') {
+        setWorkflowState('integration_pending');
         appendLog(
           'privacy_pending',
           'Privacy engine integration pending.',
           'Raw observation kept in memory only and discarded.',
         );
       } else if (result.status === 'blocked') {
+        setWorkflowState('blocked');
         appendLog(
           'privacy_blocked',
           'Privacy gateway blocked outbound request.',
@@ -186,6 +194,7 @@ export default function App() {
             : result.reason,
         );
       } else {
+        setWorkflowState(result.gatewayVerified ? 'sanitised' : 'blocked');
         const totalDetections = result.detections.reduce(
           (sum, item) => sum + item.count,
           0,
@@ -208,6 +217,7 @@ export default function App() {
     } catch (err) {
       const safeErr = toSafeErrorMessage(err, 'Unable to scan the active webpage.');
       setScanError(safeErr);
+      setWorkflowState('error');
       appendLog('scan_failed', 'Page scan encountered an error.', safeErr);
     } finally {
       setScanning(false);
@@ -233,6 +243,7 @@ export default function App() {
       setAgentLoading(true);
       setAgentError(null);
       setPendingAction(null);
+      setWorkflowState('ai_processing');
 
       appendLog('agent_request_sent', 'Sanitised request sent to AI integration.');
 
@@ -242,6 +253,7 @@ export default function App() {
         appendLog('agent_response_received', 'AI response received.');
 
         if (response.proposedAction) {
+          setWorkflowState('action_proposed');
           const validationResp = await sendBackgroundMessage({
             type: 'VALIDATE_ACTION_ON_TAB',
             tabId: scanMeta.tabId,
@@ -275,10 +287,13 @@ export default function App() {
                 : validationResp.error,
             });
           }
+        } else {
+          setWorkflowState('sanitised');
         }
       } catch (err) {
         const safeErr = toSafeErrorMessage(err, 'AI request failed.');
         setAgentError(safeErr);
+        setWorkflowState('error');
         appendLog('agent_error', 'AI request failed.', safeErr);
       } finally {
         setAgentLoading(false);
@@ -304,7 +319,9 @@ export default function App() {
         if (response.result.ok) {
           appendLog('action_executed', response.result.summary);
           setPendingAction(null);
+          setWorkflowState('action_completed');
         } else {
+          setWorkflowState('blocked');
           appendLog(
             'action_blocked',
             response.result.summary,
@@ -322,6 +339,7 @@ export default function App() {
         }
       } else {
         const errText = response.ok ? 'Unexpected action response.' : response.error;
+        setWorkflowState('error');
         appendLog('action_blocked', 'Action execution failed.', errText);
         setPendingAction((prev) =>
           prev ? { ...prev, validationError: errText } : null,
@@ -329,6 +347,7 @@ export default function App() {
       }
     } catch (err) {
       const safeErr = toSafeErrorMessage(err, 'Action execution failed.');
+      setWorkflowState('error');
       appendLog('action_blocked', 'Action execution failed.', safeErr);
       setPendingAction((prev) =>
         prev ? { ...prev, validationError: safeErr } : null,
@@ -342,14 +361,14 @@ export default function App() {
     if (!pendingAction) return;
     appendLog('action_rejected', `User rejected ${pendingAction.action.type} action.`);
     setPendingAction(null);
-  }, [appendLog, pendingAction]);
+    setWorkflowState(isAgentEnabled ? 'sanitised' : 'idle');
+  }, [appendLog, isAgentEnabled, pendingAction]);
 
   return (
     <main className="pa-shell">
       <AppHeader
         activeTab={activeTab}
-        engineMode={engineStatus.mode}
-        privacyResult={privacyResult}
+        workflowState={workflowState}
       />
 
       <ScanButton
@@ -372,6 +391,7 @@ export default function App() {
         engineMode={engineStatus.mode}
         engineMessage={engineStatus.statusMessage}
         privacyResult={privacyResult}
+        workflowState={workflowState}
         visualBoundary={VISUAL_PERCEPTION_BOUNDARY}
       />
 

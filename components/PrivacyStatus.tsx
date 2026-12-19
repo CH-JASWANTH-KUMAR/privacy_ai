@@ -2,12 +2,14 @@ import type {
   PrivacyEngineMode,
   PrivacyResult,
   VisualPerceptionBoundaryStatus,
+  WorkflowState,
 } from '../lib/browser/contracts';
 
 interface PrivacyStatusProps {
   engineMode: PrivacyEngineMode;
   engineMessage: string;
   privacyResult: PrivacyResult | null;
+  workflowState: WorkflowState;
   visualBoundary: VisualPerceptionBoundaryStatus;
 }
 
@@ -15,6 +17,7 @@ export function PrivacyStatus({
   engineMode,
   engineMessage,
   privacyResult,
+  workflowState,
   visualBoundary,
 }: PrivacyStatusProps) {
   let tone: 'pending' | 'verified' | 'blocked' | 'idle' =
@@ -25,7 +28,15 @@ export function PrivacyStatus({
       : 'Privacy Engine Connected';
   let body = engineMessage;
 
-  if (privacyResult?.status === 'sanitized') {
+  if (workflowState === 'sanitising') {
+    tone = 'pending';
+    title = 'Sanitising Local Observation';
+    body = 'Passing the in-memory observation through the privacy engine and outbound gateway…';
+  } else if (workflowState === 'extraction_complete') {
+    tone = 'idle';
+    title = 'Local Extraction Complete';
+    body = 'Structured DOM observation captured locally in memory. Preparing privacy check…';
+  } else if (privacyResult?.status === 'sanitized') {
     if (privacyResult.gatewayVerified) {
       tone = 'verified';
       title = 'Sanitised & Gateway Verified';

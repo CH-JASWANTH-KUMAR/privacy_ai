@@ -5,6 +5,7 @@ import type {
 } from './contracts';
 import {
   getCurrentDocumentId,
+  getRegisteredPageUrl,
   getRegisteredTabId,
   resolveRegisteredElement,
 } from './extract';
@@ -52,7 +53,13 @@ export function executeValidatedAction(
   }
 
   const activeDocId = getCurrentDocumentId();
-  if (!activeDocId || activeDocId !== options.expectedDocumentId) {
+  const registeredUrl = getRegisteredPageUrl();
+  if (
+    !activeDocId ||
+    activeDocId !== options.expectedDocumentId ||
+    !registeredUrl ||
+    registeredUrl !== window.location.href
+  ) {
     return {
       ok: false,
       action,

@@ -163,6 +163,19 @@ export interface AgentResponse {
 
 export type PrivacyEngineMode = 'connected' | 'pending';
 
+export type WorkflowState =
+  | 'idle'
+  | 'scanning'
+  | 'extraction_complete'
+  | 'integration_pending'
+  | 'sanitising'
+  | 'sanitised'
+  | 'blocked'
+  | 'error'
+  | 'ai_processing'
+  | 'action_proposed'
+  | 'action_completed';
+
 export interface PrivacyEngineFunctions {
   sanitizeObservation: (rawObservation: RawObservation) => Promise<PrivacyResult>;
   sendSanitizedToAgent: (
