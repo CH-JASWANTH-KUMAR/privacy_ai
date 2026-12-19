@@ -1,26 +1,37 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { handleAgentRequest } from './routes/agent';
-import { createEnvAiProvider, type AiProvider } from './services/ai-provider';
+import { handleAgentRequest } from './routes/agent.ts';
+import { createEnvAiProvider, type AiProvider } from './services/ai-provider.ts';
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8787;
 
 /**
- * NOTE ON CORS:
- * CORS is strictly a browser-side origin policy. It is NOT authentication and
- * does NOT protect this local server against arbitrary local processes.
+ * NOTE ON CORS VS AUTHENTICATION:
+ * - CORS is strictly a browser-side origin policy. It is NOT authentication and
+ *   does NOT protect this local server against arbitrary local processes.
+ * - `POST /api/agent` additionally requires a valid Bearer pairing token
+ *   (`PRIVYAGENT_AUTH_TOKEN`), verified using constant-time SHA-256 comparison.
+ * - Note: A fully compromised host or malicious process running with the same OS
+ *   user privileges can still read local env/memory; this guards against casual
+ *   unauthorized local/browser requests.
  */
 export interface ServerOptions {
   port?: number;
   host?: string;
-  /** Exact allowed origins (e.g. "chrome-extension://<id>" or "http://127.0.0.1:5173"). */
+  /** Exact allowed origins (e.g. "chrome-extension://<id>"). */
   allowedOrigins?: string[];
   /** Explicit Chrome extension IDs (32-char a-p IDs or dev IDs). Never wildcarded. */
   allowedExtensionIds?: string[];
-  /** Whether to permit http://localhost and http://127.0.0.1 dev origins. Defaults to true unless ALLOW_LOCALHOST_CORS=false. */
+  /**
+   * Whether to permit http://localhost and http://127.0.0.1 dev origins.
+   * Defaults to FALSE (restrictive); opt in via ALLOW_LOCALHOST_CORS=true.
+   */
   allowLocalhostOrigins?: boolean;
+  /** Server-side pairing token required for POST /api/agent (never logged or returned). */
+  authToken?: string;
   aiProvider?: AiProvider;
 }
 
@@ -57,7 +68,7 @@ function isOriginAllowed(
   allowedOrigins: Set<string>,
   allowLocalhostOrigins: boolean,
 ): boolean {
-  if (!origin) return true; // Non-browser clients (curl, server tests) omit Origin.
+  if (!origin) return true; // Non-browser clients still must pass Bearer auth on /api/agent.
   if (allowedOrigins.has(origin)) return true;
 
   // Reject unconfigured chrome-extension:// origins explicitly (no wildcarding).
@@ -97,8 +108,21 @@ function applyCorsHeaders(
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   return true;
+}
+
+function digestToken(token: string): Buffer {
+  return createHash('sha256').update(token, 'utf8').digest();
+}
+
+function isBearerTokenValid(req: IncomingMessage, expectedToken: string): boolean {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return false;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const provided = match?.[1]?.trim();
+  if (!provided) return false;
+  return timingSafeEqual(digestToken(provided), digestToken(expectedToken));
 }
 
 function sendJson(res: ServerResponse, status: number, payload: Record<string, unknown>): void {
@@ -145,7 +169,8 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
 export function createAgentServer(options: ServerOptions = {}): Server {
   const allowedOrigins = buildAllowedOriginSet(options);
   const allowLocalhostOrigins =
-    options.allowLocalhostOrigins ?? process.env.ALLOW_LOCALHOST_CORS !== 'false';
+    options.allowLocalhostOrigins ?? process.env.ALLOW_LOCALHOST_CORS === 'true';
+  const expectedToken = (options.authToken ?? process.env.PRIVYAGENT_AUTH_TOKEN ?? '').trim();
   const aiProvider = options.aiProvider ?? createEnvAiProvider();
 
   return createServer(async (req, res) => {
@@ -169,12 +194,33 @@ export function createAgentServer(options: ServerOptions = {}): Server {
         status: 'ok',
         service: 'privyagent-backend',
         aiConfigured: aiProvider.isConfigured,
+        authConfigured: expectedToken.length > 0,
         modelLabel: aiProvider.modelLabel,
       });
       return;
     }
 
-    if (method === 'POST' && pathname === '/api/agent') {
+    if (pathname === '/api/agent') {
+      if (method !== 'POST') {
+        sendJson(res, 405, { error: 'Method not allowed. Use POST.' });
+        return;
+      }
+
+      if (!expectedToken) {
+        sendJson(res, 503, {
+          error:
+            'Backend pairing token is not configured. Set PRIVYAGENT_AUTH_TOKEN in server/.env.',
+        });
+        return;
+      }
+
+      if (!isBearerTokenValid(req, expectedToken)) {
+        sendJson(res, 401, {
+          error: 'Unauthorized. Provide a valid pairing token via Authorization header.',
+        });
+        return;
+      }
+
       let body: unknown;
       try {
         body = await readJsonBody(req);
@@ -205,7 +251,22 @@ if (isMainModule) {
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
   const host = process.env.HOST ?? DEFAULT_HOST;
   const server = createAgentServer({ port, host });
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${port} on ${host} is already in use.`);
+      process.exit(1);
+    }
+    console.error(`Server startup failed: ${err.code ?? 'UNKNOWN_ERROR'}`);
+    process.exit(1);
+  });
+
   server.listen(port, host, () => {
-    console.log(`PrivyAgent AI backend listening on http://${host}:${port}`);
+    const authState = (process.env.PRIVYAGENT_AUTH_TOKEN ?? '').trim()
+      ? 'configured'
+      : 'MISSING (set PRIVYAGENT_AUTH_TOKEN in server/.env)';
+    console.log(
+      `PrivyAgent AI backend listening on http://${host}:${port} (auth: ${authState})`,
+    );
   });
 }

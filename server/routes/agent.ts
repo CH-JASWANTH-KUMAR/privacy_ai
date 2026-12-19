@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { verifyOutgoingPayload } from '../../lib/privacy/privacy-guard';
-import { AgentRequestSchema, AgentResponseSchema } from '../schemas/agent-schema';
+import { verifyOutgoingPayload } from '../../lib/privacy/privacy-guard.ts';
+import { AgentRequestSchema, AgentResponseSchema } from '../schemas/agent-schema.ts';
 import {
   AiConfigurationError,
   AiProviderError,
   type AiProvider,
-} from '../services/ai-provider';
+} from '../services/ai-provider.ts';
 
 export interface RouteResult {
   status: number;
