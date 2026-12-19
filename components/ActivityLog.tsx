@@ -1,3 +1,4 @@
+import { Clock } from 'lucide-react';
 import type { ActivityLogEntry } from '../lib/browser/contracts';
 
 interface ActivityLogProps {
@@ -28,31 +29,37 @@ function getTone(type: ActivityLogEntry['type']): 'ok' | 'warn' | 'err' | 'info'
 
 export function ActivityLog({ entries }: ActivityLogProps) {
   return (
-    <section className="pa-card">
-      <div className="pa-section-head">
-        <h2>Activity Log</h2>
-        <span className="pa-muted-mono">Safe metadata only</span>
+    <section className="ak-surface" aria-label="Activity timeline">
+      <div className="ak-list-row" style={{ borderBottom: '1px solid var(--border)' }}>
+        <h2 className="ak-section-title">Activity history</h2>
+        <span className="ak-meta">Metadata only</span>
       </div>
 
       {entries.length === 0 ? (
-        <p className="pa-empty">No activity recorded in this session yet.</p>
+        <div className="ak-pad" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+          <Clock
+            size={16}
+            strokeWidth={1.5}
+            color="var(--ink-muted)"
+            style={{ flexShrink: 0, marginTop: '2px' }}
+            aria-hidden="true"
+          />
+          <p className="ak-muted">
+            Scans, privacy decisions, and action outcomes appear here. Raw page values are never recorded.
+          </p>
+        </div>
       ) : (
-        <ol className="pa-log-list">
+        <ol className="ak-timeline">
           {entries.map((entry) => (
-            <li key={entry.id} className="pa-log-item">
+            <li key={entry.id} className="ak-timeline-item">
               <span
-                className={`pa-log-dot pa-log-dot-${getTone(entry.type)}`}
+                className={`ak-tl-dot ak-tl-${getTone(entry.type)}`}
                 aria-hidden="true"
               />
-              <div className="pa-log-body">
-                <div className="pa-log-row">
-                  <span className="pa-log-summary">
-                    {entry.summary}
-                    {entry.code && (
-                      <span className="pa-muted-mono"> [{entry.code}]</span>
-                    )}
-                  </span>
-                  <span className="pa-muted-mono">
+              <div className="ak-tl-body">
+                <div className="ak-tl-top">
+                  <span className="ak-tl-summary">{entry.summary}</span>
+                  <span className="ak-meta">
                     {new Date(entry.timestamp).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -61,7 +68,10 @@ export function ActivityLog({ entries }: ActivityLogProps) {
                   </span>
                 </div>
                 {entry.detail && (
-                  <p className="pa-log-detail">{entry.detail}</p>
+                  <p className="ak-tl-detail">{entry.detail}</p>
+                )}
+                {entry.code && (
+                  <span className="ak-code-tag">{entry.code}</span>
                 )}
               </div>
             </li>

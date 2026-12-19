@@ -1,72 +1,117 @@
-import type { ActiveTabInfo, WorkflowState } from '../lib/browser/contracts';
+import { ArrowLeft, Settings, ShieldCheck } from 'lucide-react';
+import type { WorkflowState } from '../lib/browser/contracts';
+
+export type ActiveView = 'overview' | 'agent' | 'activity' | 'settings';
 
 interface AppHeaderProps {
-  activeTab: ActiveTabInfo | null;
+  activeView: ActiveView;
   workflowState: WorkflowState;
+  hasPendingAction: boolean;
+  onSelectView: (view: ActiveView) => void;
 }
 
-const WORKFLOW_BADGES: Record<
+const STATE_BADGES: Record<
   WorkflowState,
-  { label: string; tone: 'verified' | 'pending' | 'blocked' | 'idle' }
+  { label: string; tone: 'neutral' | 'accent' | 'positive' | 'warning' | 'danger' }
 > = {
-  idle: { label: 'Idle', tone: 'idle' },
-  scanning: { label: 'Scanning', tone: 'pending' },
-  extraction_complete: { label: 'Extracted', tone: 'idle' },
-  integration_pending: { label: 'Engine Pending', tone: 'pending' },
-  sanitising: { label: 'Sanitising', tone: 'pending' },
-  sanitised: { label: 'Sanitised', tone: 'verified' },
-  blocked: { label: 'Blocked', tone: 'blocked' },
-  error: { label: 'Error', tone: 'blocked' },
-  ai_processing: { label: 'AI Processing', tone: 'pending' },
-  action_proposed: { label: 'Action Proposed', tone: 'pending' },
-  action_completed: { label: 'Action Completed', tone: 'verified' },
+  idle: { label: 'Ready', tone: 'neutral' },
+  scanning: { label: 'Scanning', tone: 'accent' },
+  extraction_complete: { label: 'Extracted', tone: 'neutral' },
+  integration_pending: { label: 'Unlinked', tone: 'warning' },
+  sanitising: { label: 'Validating', tone: 'accent' },
+  sanitised: { label: 'Sanitised', tone: 'positive' },
+  blocked: { label: 'Blocked', tone: 'danger' },
+  error: { label: 'Attention', tone: 'danger' },
+  ai_processing: { label: 'Working', tone: 'accent' },
+  action_proposed: { label: 'Review', tone: 'warning' },
+  action_completed: { label: 'Done', tone: 'positive' },
 };
 
+const TABS: Array<{ id: Exclude<ActiveView, 'settings'>; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'agent', label: 'AI Agent' },
+  { id: 'activity', label: 'Activity' },
+];
+
 export function AppHeader({
-  activeTab,
+  activeView,
   workflowState,
+  hasPendingAction,
+  onSelectView,
 }: AppHeaderProps) {
-  const badge = WORKFLOW_BADGES[workflowState];
-  const pageLabel = activeTab
-    ? activeTab.origin ?? (activeTab.restricted ? 'Restricted page' : activeTab.title)
-    : 'No active tab';
+  const badge = STATE_BADGES[workflowState];
+  const isSettings = activeView === 'settings';
 
   return (
-    <header className="pa-header">
-      <div className="pa-header-top">
-        <div className="pa-brand">
-          <span className="pa-logo" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2.5L4.5 5.8v5.9c0 4.8 3.2 8.9 7.5 10.3 4.3-1.4 7.5-5.5 7.5-10.3V5.8L12 2.5Z"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M9 12.2l2 2 4-4.4"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-          <div>
-            <h1 className="pa-title">PRIVYAGENT</h1>
-            <p className="pa-tagline">Your browser. Your data. Your control.</p>
+    <header className="ak-topbar">
+      <div className="ak-header-row">
+        <div className="ak-brand">
+          {isSettings ? (
+            <button
+              type="button"
+              className="ak-icon-btn"
+              onClick={() => onSelectView('overview')}
+              aria-label="Back to overview"
+            >
+              <ArrowLeft size={16} strokeWidth={1.5} />
+            </button>
+          ) : (
+            <span className="ak-logo-mark" aria-hidden="true">
+              <ShieldCheck size={16} strokeWidth={1.5} />
+            </span>
+          )}
+          <div className="ak-brand-text">
+            <h1 className="ak-wordmark">
+              {isSettings ? 'Settings' : 'AgentKavach'}
+            </h1>
+            {!isSettings && (
+              <span className={`ak-status-pill ak-tone-${badge.tone}`}>
+                <span className="ak-status-dot" aria-hidden="true" />
+                {badge.label}
+              </span>
+            )}
           </div>
         </div>
-        <span className={`pa-badge pa-badge-${badge.tone}`}>
-          <span className="pa-dot" aria-hidden="true" />
-          {badge.label}
-        </span>
+
+        <div className="ak-header-actions">
+          <button
+            type="button"
+            className="ak-icon-btn"
+            onClick={() => onSelectView(isSettings ? 'overview' : 'settings')}
+            aria-label={isSettings ? 'Close settings' : 'Open settings'}
+            aria-pressed={isSettings}
+            title="Settings"
+          >
+            <Settings size={16} strokeWidth={1.5} />
+          </button>
+        </div>
       </div>
 
-      <div className="pa-page-bar" title={activeTab?.title ?? undefined}>
-        <span className="pa-page-label">Page</span>
-        <span className="pa-page-value">{pageLabel}</span>
-      </div>
+      {!isSettings && (
+        <nav className="ak-tabs" role="tablist" aria-label="AgentKavach views">
+          {TABS.map((tab) => {
+            const selected = activeView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className="ak-tab"
+                onClick={() => onSelectView(tab.id)}
+              >
+                {tab.label}
+                {tab.id === 'agent' && hasPendingAction && (
+                  <span
+                    className="ak-tab-dot"
+                    aria-label="Action pending approval"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </header>
   );
 }
