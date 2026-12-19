@@ -16,15 +16,17 @@
  * ```
  */
 
-export { sanitizeObservation, PRIVACY_ENGINE_VERSION } from './sanitize';
+export { sanitizeObservation, PRIVACY_ENGINE_VERSION } from './sanitize.ts';
 export {
   sendSanitizedToAgent,
   configureEgressClient,
+  setEgressAuthToken,
+  hasEgressAuthToken,
   resetEgressClientConfig,
   PrivacyGatewayError,
   DEFAULT_AGENT_API_URL,
   type EgressClientConfig,
-} from './egress-client';
+} from './egress-client.ts';
 export {
   detectPiiInText,
   passesLuhnCheck,
@@ -33,8 +35,8 @@ export {
   type DetailedPiiType,
   type PiiMatch,
   type SensitiveFieldAssessment,
-} from './detect-pii';
-export { RedactionSession, redactText } from './redact';
+} from './detect-pii.ts';
+export { RedactionSession, redactText } from './redact.ts';
 export {
   verifyOutgoingPayload,
   verifyTaskText,
@@ -44,8 +46,12 @@ export {
   getCanaryValuesForDocument,
   clearCanaryValues,
   clearAllCanaryValues,
+  getCanaryStoreSize,
+  CANARY_TTL_MS,
+  MAX_CANARY_DOCUMENTS,
+  MAX_CANARIES_PER_DOCUMENT,
   MAX_URL_LENGTH,
   type CanaryRegistration,
   type PrivacyGuardResult,
   type VerifyOptions,
-} from './privacy-guard';
+} from './privacy-guard.ts';

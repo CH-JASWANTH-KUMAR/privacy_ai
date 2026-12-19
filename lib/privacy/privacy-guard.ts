@@ -3,21 +3,24 @@ import type {
   SanitizedInteractiveElement,
   SanitizedObservation,
 } from '../../shared/contracts';
-import { detectPiiInText, PII_TYPE_META } from './detect-pii';
+import { detectPiiInText, PII_TYPE_META } from './detect-pii.ts';
 
 /**
  * Outbound Privacy Gateway validator (browser- and Node-compatible).
  *
  * Security invariants:
- * - Fail-closed: any structural violation, forbidden key, residual PII match,
- *   or canary value match blocks transmission.
+ * - Fail-closed: any structural violation, unexpected key, forbidden field,
+ *   residual PII match, circular object, or canary value match blocks transmission.
  * - Never includes raw sensitive values in rejection reasons or logs.
  * - Rejects RawObservation payloads and unredacted screenshots.
- * - Local canary registry is strictly in-memory only (never serialized,
- *   transmitted, logged, or persisted).
+ * - Local canary registry is strictly in-memory only with bounded TTL and size
+ *   limits (never serialized, transmitted, logged, or persisted).
  */
 
 export const MAX_URL_LENGTH = 2_048;
+export const CANARY_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const MAX_CANARY_DOCUMENTS = 32;
+export const MAX_CANARIES_PER_DOCUMENT = 500;
 
 export interface PrivacyGuardResult {
   allowed: boolean;
@@ -41,7 +44,7 @@ export interface VerifyOptions {
 }
 
 /**
- * Typed, local-only canary registration contract for Member 1's browser layer.
+ * Typed, local-only canary registration contract for the browser layer.
  * Registered values remain strictly in memory for the current document lifecycle
  * and are checked automatically by `sendSanitizedToAgent()` before egress.
  */
@@ -50,7 +53,25 @@ export interface CanaryRegistration {
   values: readonly string[];
 }
 
-const documentCanaryStore = new Map<string, Set<string>>();
+interface CanaryBucket {
+  updatedAt: number;
+  values: Set<string>;
+}
+
+const documentCanaryStore = new Map<string, CanaryBucket>();
+
+function pruneCanaryStore(now: number = Date.now()): void {
+  for (const [docId, bucket] of documentCanaryStore.entries()) {
+    if (now - bucket.updatedAt > CANARY_TTL_MS) {
+      documentCanaryStore.delete(docId);
+    }
+  }
+  while (documentCanaryStore.size > MAX_CANARY_DOCUMENTS) {
+    const oldestKey = documentCanaryStore.keys().next().value;
+    if (oldestKey === undefined) break;
+    documentCanaryStore.delete(oldestKey);
+  }
+}
 
 /**
  * Registers sensitive canary values locally in memory for a document ID.
@@ -60,33 +81,46 @@ export function registerCanaryValues(registration: CanaryRegistration): void {
   const docId = registration.documentId?.trim();
   if (!docId || !Array.isArray(registration.values)) return;
 
-  let bucket = documentCanaryStore.get(docId);
-  if (!bucket) {
-    bucket = new Set<string>();
-    documentCanaryStore.set(docId, bucket);
+  const now = Date.now();
+  pruneCanaryStore(now);
+
+  // Refresh insertion order for LRU eviction.
+  const existing = documentCanaryStore.get(docId);
+  const bucket: CanaryBucket = existing ?? { updatedAt: now, values: new Set<string>() };
+  bucket.updatedAt = now;
+  if (existing) {
+    documentCanaryStore.delete(docId);
   }
+  documentCanaryStore.set(docId, bucket);
 
   for (const raw of registration.values) {
     if (typeof raw !== 'string') continue;
     const normalized = raw.trim();
-    if (normalized.length >= 4) {
-      bucket.add(normalized);
+    if (normalized.length < 4) continue;
+    if (bucket.values.size >= MAX_CANARIES_PER_DOCUMENT && !bucket.values.has(normalized)) {
+      break;
     }
+    bucket.values.add(normalized);
   }
+
+  pruneCanaryStore(now);
 }
 
 /**
  * Returns locally registered canary values for a document ID (in-memory only).
  */
 export function getCanaryValuesForDocument(documentId: string): readonly string[] {
-  const bucket = documentCanaryStore.get(documentId.trim());
+  const docId = documentId.trim();
+  if (!docId) return [];
+  pruneCanaryStore();
+  const bucket = documentCanaryStore.get(docId);
   if (!bucket) return [];
-  return Array.from(bucket);
+  return Array.from(bucket.values);
 }
 
 /**
  * Removes locally registered canary values for a specific document ID.
- * Call when a tab closes or a fresh scan invalidates the previous document.
+ * Call when a tab closes, navigates away, or a fresh scan invalidates it.
  */
 export function clearCanaryValues(documentId: string): void {
   documentCanaryStore.delete(documentId.trim());
@@ -97,6 +131,14 @@ export function clearCanaryValues(documentId: string): void {
  */
 export function clearAllCanaryValues(): void {
   documentCanaryStore.clear();
+}
+
+/**
+ * Returns the number of document buckets currently held in memory (safe metadata only).
+ */
+export function getCanaryStoreSize(): number {
+  pruneCanaryStore();
+  return documentCanaryStore.size;
 }
 
 const FORBIDDEN_OBSERVATION_KEYS = new Set([
@@ -121,6 +163,43 @@ const FORBIDDEN_ELEMENT_KEYS = new Set([
   'rawValue',
   'valueExcluded',
   'password',
+]);
+
+const ALLOWED_OBSERVATION_KEYS = new Set([
+  'observationId',
+  'documentId',
+  'tabId',
+  'title',
+  'url',
+  'sanitizedText',
+  'headings',
+  'elements',
+  'capturedAt',
+  'verifiedAt',
+  'truncated',
+  'truncationReasons',
+]);
+
+const ALLOWED_HEADING_KEYS = new Set(['level', 'text']);
+
+const ALLOWED_BOUNDING_BOX_KEYS = new Set(['x', 'y', 'width', 'height']);
+
+const ALLOWED_ELEMENT_KEYS = new Set([
+  'id',
+  'tag',
+  'type',
+  'role',
+  'label',
+  'accessibleName',
+  'text',
+  'placeholder',
+  'autocomplete',
+  'sanitizedValue',
+  'redacted',
+  'isSensitiveField',
+  'disabled',
+  'href',
+  'boundingBox',
 ]);
 
 const SENSITIVE_TASK_KEYWORD_PATTERN =
@@ -162,7 +241,20 @@ export function isValidNavigationUrl(rawUrl: string): boolean {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: Set<string>): string | null {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      return key;
+    }
+  }
+  return null;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -171,6 +263,7 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isValidBoundingBox(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
+  if (hasOnlyAllowedKeys(value, ALLOWED_BOUNDING_BOX_KEYS) !== null) return false;
   return (
     isFiniteNumber(value.x) &&
     isFiniteNumber(value.y) &&
@@ -186,6 +279,8 @@ function isValidElementStructure(el: unknown): el is SanitizedInteractiveElement
       return false;
     }
   }
+  if (hasOnlyAllowedKeys(el, ALLOWED_ELEMENT_KEYS) !== null) return false;
+
   if (typeof el.id !== 'string' || el.id.trim().length === 0) return false;
   if (typeof el.tag !== 'string' || el.tag.trim().length === 0) return false;
   if (typeof el.isSensitiveField !== 'boolean') return false;
@@ -217,13 +312,13 @@ function isValidElementStructure(el: unknown): el is SanitizedInteractiveElement
 
 /**
  * Strictly validates that an unknown value conforms to `SanitizedObservation`
- * and contains no forbidden raw-observation or screenshot keys.
+ * with exact nested key allowlists and no forbidden raw-observation or screenshot keys.
  */
 export function validateSanitizedObservationStructure(
   candidate: unknown,
 ): { valid: true; observation: SanitizedObservation } | { valid: false; reason: string } {
   if (!isPlainObject(candidate)) {
-    return { valid: false, reason: 'Observation must be a JSON object.' };
+    return { valid: false, reason: 'Observation must be a plain JSON object.' };
   }
 
   for (const forbidden of FORBIDDEN_OBSERVATION_KEYS) {
@@ -233,6 +328,14 @@ export function validateSanitizedObservationStructure(
         reason: `Forbidden unsanitised field "${forbidden}" present in observation payload.`,
       };
     }
+  }
+
+  const unexpectedKey = hasOnlyAllowedKeys(candidate, ALLOWED_OBSERVATION_KEYS);
+  if (unexpectedKey !== null) {
+    return {
+      valid: false,
+      reason: `Unexpected field "${unexpectedKey}" present in observation payload.`,
+    };
   }
 
   const requiredStrings = [
@@ -257,8 +360,13 @@ export function validateSanitizedObservationStructure(
     return { valid: false, reason: 'observationId and documentId must be non-empty.' };
   }
 
-  if (candidate.tabId !== undefined && !isFiniteNumber(candidate.tabId)) {
-    return { valid: false, reason: 'tabId must be a finite number when provided.' };
+  if (
+    candidate.tabId !== undefined &&
+    (!isFiniteNumber(candidate.tabId) ||
+      !Number.isInteger(candidate.tabId) ||
+      (candidate.tabId as number) < 0)
+  ) {
+    return { valid: false, reason: 'tabId must be a non-negative integer when provided.' };
   }
 
   if (typeof candidate.truncated !== 'boolean') {
@@ -278,10 +386,17 @@ export function validateSanitizedObservationStructure(
   for (const heading of candidate.headings) {
     if (
       !isPlainObject(heading) ||
+      hasOnlyAllowedKeys(heading, ALLOWED_HEADING_KEYS) !== null ||
       !isFiniteNumber(heading.level) ||
+      !Number.isInteger(heading.level) ||
+      (heading.level as number) < 1 ||
+      (heading.level as number) > 6 ||
       typeof heading.text !== 'string'
     ) {
-      return { valid: false, reason: 'Each heading must contain numeric level and string text.' };
+      return {
+        valid: false,
+        reason: 'Each heading must contain only level (1-6) and string text.',
+      };
     }
   }
 
@@ -292,12 +407,40 @@ export function validateSanitizedObservationStructure(
     if (!isValidElementStructure(el)) {
       return {
         valid: false,
-        reason: 'One or more interactive elements are malformed or contain forbidden raw fields.',
+        reason:
+          'One or more interactive elements are malformed, have unexpected keys, or contain forbidden raw fields.',
       };
     }
   }
 
+  // Verify JSON serializability (rejects circular references or BigInt values).
+  try {
+    JSON.stringify(candidate);
+  } catch {
+    return {
+      valid: false,
+      reason: 'Observation payload is not safely JSON-serializable.',
+    };
+  }
+
   return { valid: true, observation: candidate as unknown as SanitizedObservation };
+}
+
+function safeDecodeVariants(input: string): string[] {
+  const variants = [input];
+  let current = input;
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (!current.includes('%')) break;
+    try {
+      const decoded = decodeURIComponent(current);
+      if (decoded === current) break;
+      variants.push(decoded);
+      current = decoded;
+    } catch {
+      break;
+    }
+  }
+  return variants;
 }
 
 function collectUrlIssues(rawUrl: string): string[] {
@@ -496,19 +639,11 @@ export function verifyOutgoingPayload(
       blockedCategories.add(issue);
     }
 
-    // 4. Scan all string fields for residual PII (including percent-decoded URLs).
+    // 4. Scan all string fields for residual PII (including double percent-decoded URLs).
     const strings = collectAllObservationStrings(observation);
     const decodedStrings: string[] = [];
     for (const value of strings) {
-      decodedStrings.push(value);
-      if (value.includes('%')) {
-        try {
-          const decoded = decodeURIComponent(value);
-          if (decoded !== value) decodedStrings.push(decoded);
-        } catch {
-          // Ignore malformed percent-encoding.
-        }
-      }
+      decodedStrings.push(...safeDecodeVariants(value));
     }
 
     const textScan = scanTextAccumulator(decodedStrings);
@@ -517,7 +652,7 @@ export function verifyOutgoingPayload(
     }
     detections.push(...textScan.detections);
 
-    // 5. Check serialized JSON payload against explicit AND locally registered canary values.
+    // 5. Check serialized JSON payload (and task) against explicit + registered canary values.
     const mergedCanaries = new Set<string>(getCanaryValuesForDocument(observation.documentId));
     if (options?.knownRawValues) {
       for (const rawValue of options.knownRawValues) {

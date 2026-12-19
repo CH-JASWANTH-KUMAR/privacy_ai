@@ -6,9 +6,9 @@ import type {
   SanitizedInteractiveElement,
   SanitizedObservation,
 } from '../../shared/contracts';
-import { assessSensitiveFieldMetadata } from './detect-pii';
-import { registerCanaryValues, verifyOutgoingPayload } from './privacy-guard';
-import { RedactionSession } from './redact';
+import { assessSensitiveFieldMetadata } from './detect-pii.ts';
+import { registerCanaryValues, verifyOutgoingPayload } from './privacy-guard.ts';
+import { RedactionSession } from './redact.ts';
 
 export const PRIVACY_ENGINE_VERSION = '1.0.0';
 

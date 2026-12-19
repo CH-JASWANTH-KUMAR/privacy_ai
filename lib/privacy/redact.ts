@@ -7,7 +7,7 @@ import {
   PII_TYPE_META,
   type DetailedPiiType,
   type PiiMatch,
-} from './detect-pii';
+} from './detect-pii.ts';
 
 /**
  * Local redaction engine for PrivyAgent (browser-compatible, in-memory only).
